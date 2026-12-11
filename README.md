@@ -9,4 +9,46 @@ A record-and-replay harness stores every model/tool call in cassettes so a suspe
 
 Ingest accepts OTel GenAI and OpenInference spans, with adapters for LangGraph (first), CrewAI, Microsoft Agent Framework, Claude Agent SDK, OpenAI Agents SDK and Google ADK. Static analysis targets Python and TypeScript agents. The backend is written in **Rust**, and the engine is self-hosted in your own Google Cloud project or a private environment.
 
-Status: planning. Design spec lives outside this repo; implementation starts with the core graph model and span ingest.
+## Status
+
+Step 1 of 4 (core graph model and span ingest) is in progress. Steps 2 to 4 (forward flow graph, reverse trace and blame, record and replay) follow.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `crates/ae-model` | Graph model: runs, steps, agents, tools, scores, verdicts, edge kinds |
+| `crates/ae-ingest` | Decodes OTLP exports and normalises OTel GenAI and OpenInference spans into a run graph |
+| `crates/ae-collector` | OTLP/HTTP receiver (`POST /v1/traces`) and run-graph API (`GET /v1/runs/{id}`) |
+| `adapters/langgraph` | Python adapter for LangGraph plus a deterministic reference agent |
+| `scripts/e2e.sh` | Starts the collector, runs the reference agent, checks the run graph |
+
+## Quick start
+
+```sh
+cargo run -p ae-collector            # listens on 127.0.0.1:4318, the standard OTLP/HTTP port
+cd adapters/langgraph
+uv run python -m reference_agent.agent "What is 17% of the 2025 revenue?"
+curl -s localhost:4318/v1/runs        # then GET /v1/runs/<id> for the graph
+```
+
+Instrument your own LangGraph agent:
+
+```python
+from ae_langgraph import instrument, code_location
+
+provider = instrument(service_name="my-agent")   # exports to AE_COLLECTOR_ENDPOINT
+
+@code_location          # stamps the node's span with file, function and line
+def planner(state): ...
+
+provider.shutdown()     # flush before exit
+```
+
+## Tests
+
+```sh
+cargo test --workspace
+(cd adapters/langgraph && uv run pytest -q)
+scripts/e2e.sh
+```
