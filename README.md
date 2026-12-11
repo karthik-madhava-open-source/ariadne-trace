@@ -11,7 +11,7 @@ Ingest accepts OTel GenAI and OpenInference spans, with adapters for LangGraph (
 
 ## Status
 
-Step 1 of 4 (core graph model and span ingest) is in progress. Steps 2 to 4 (forward flow graph, reverse trace and blame, record and replay) follow.
+Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) is in progress. Steps 2 to 4 (forward flow graph, reverse trace and blame, record and replay) follow.
 
 ## Layout
 
