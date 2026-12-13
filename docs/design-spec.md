@@ -1,0 +1,327 @@
+# Agent evaluation engine — design spec
+
+Dec 11, 2026 · Karthik Madhava
+
+> Exported from the [design spec doc](https://claude.ai/artifact/XFr3xcXaL4S5EFb6TiigKC) on 2026-12-11. The doc is the source of truth; re-export when it changes.
+
+## Summary
+
+The engine turns any AI agent or agent swarm into two graphs: a forward flow graph of how code and control move, and a reverse trace graph that walks back from one output to every step that caused it. Each step on that reverse path is scored, and the step most likely to have caused a bad output is named.
+
+**Problem.** Agent observability tools today show a timeline of spans. They do not tell you which agent, tool call or prompt is responsible for a wrong answer, and they do not connect runtime behaviour back to the source code that produced it.
+
+**Goals**
+
+- Build a forward graph for any agent, internal or external, by merging a static code map with runtime traces.
+- Given any output, produce its causal path, a ranked root-cause verdict, and a score per step.
+- Work with any framework through OpenTelemetry, with first-class adapters for LangGraph/LangChain, CrewAI, Microsoft Agent Framework (AutoGen's successor), AG2, Claude Agent SDK, OpenAI Agents SDK and Google ADK (Gemini).
+- Run as an evaluation engine: batch runs against test suites, regression comparison between agent versions, self-hosted in the user's own Google Cloud project or a private non-cloud environment.
+
+**Non-goals (v1)**
+
+- Fixing the agent automatically.
+- Replacing a general APM or log platform.
+- Languages other than Python and TypeScript for static analysis.
+
+## Landscape
+
+The telemetry layer is largely solved and standardising; causal attribution and code linkage are not. That gap is where this engine sits.
+
+| Area | State today | What we reuse or add |
+| --- | --- | --- |
+| [OTel GenAI agent spans](https://raw.githubusercontent.com/open-telemetry/semantic-conventions-genai/main/docs/gen-ai/gen-ai-agent-spans.md) | Status: Development. Defines create agent, invoke agent, invoke workflow, plan and execute tool spans | Primary ingest schema |
+| [OpenInference](https://raw.githubusercontent.com/Arize-ai/openinference/main/README.md) | Auto-instrumentors for CrewAI, Google ADK, Google GenAI, Claude Agent SDK, OpenAI Agents SDK, AutoGen AgentChat, LangChain | Second ingest schema; adapters wrap these |
+| Vendor tools (Datadog, Honeycomb, Arize, Logfire) | Ingest OTel GenAI or OpenInference traces; timeline views and span-level evals | We add: code linkage, causal graph, blame |
+| [Who&When benchmark](https://arxiv.org/pdf/2505.00212v3) | 184 failure logs from 127 systems, 126 of them AG2-generated; agent outputs only, no inputs or runnable environments | Judge-only baseline; cannot test data-flow edges or replay |
+| [MP-Bench](https://arxiv.org/html/2603.25001v1) | Argues a failure can have several valid root causes | Blame returns a ranked set, scored with ranking metrics (nDCG) |
+| [TraceElephant](https://arxiv.org/html/2604.22708) | Full execution traces and reproducible environments; full traces improve attribution by up to 76.5% | Primary blame benchmark |
+
+The OTel conventions are still in Development, so attribute names may change; the ingest layer normalises both schemas into one internal model.
+
+## Architecture
+
+Two evidence streams, source code and runtime spans, feed one graph builder; every analysis reads the same graph store.
+
+> _Diagram: engine architecture · 11 components. Not exported; see the [source doc](https://claude.ai/artifact/XFr3xcXaL4S5EFb6TiigKC)._
+
+The suite runner drives the agent; the blame engine can rerun it with one step changed (dashed line) to test whether that step caused the output.
+
+## Forward flow graph
+
+The forward graph is the static code map with runtime traces laid over it: static analysis says what *can* happen, traces say what *did* happen, and the overlay shows both on one picture.
+
+**Static pass (no execution)**
+
+1. Parse source with tree-sitter (Python, TypeScript) for fast, syntax-level detection of agent constructs.
+2. Resolve the call graph with a type-aware indexer: scip-python (Pyright) for Python, scip-typescript (TypeScript compiler API) for TS. Calls it cannot resolve, such as dynamic dispatch, decorators and getattr, become low-confidence may-call edges.
+3. Detect agent constructs with framework recognisers: LangGraph `StateGraph` nodes and edges, CrewAI `Agent`/`Task`/`Crew`, AutoGen agents and group chats, ADK `Agent` and sub-agents, `@tool` / `function_tool` decorators, system prompts and handoff targets.
+4. Emit typed nodes (agent, tool, prompt, router, function) and edges (calls, hands off to, may route to), each tagged with file and line.
+
+**Runtime pass (execution)**
+
+1. Run the agent with OTel enabled, using the framework's adapter.
+2. Collect spans: agent invocations, LLM calls, tool executions, handoffs, retrieval, memory reads and writes.
+3. Record full inputs and outputs per span, plus the user's code location, injected by the adapter by wrapping each tool, agent and graph-node function, because stock instrumentors rarely emit it or point into framework code (`code.file.path`, `code.function`.name, `code.line.number`).
+
+**Merge**
+
+- Match each span to a static node by tool-call ID and registered name (agent, tool, graph node) first, then by adapter-injected code location, then by fuzzy signature match. Match precision and recall are reported for every reference agent.
+- Static nodes never hit in any run are marked *dead or untested paths*.
+- Spans with no static match (dynamic tools, generated code, remote agents) become *runtime-only* nodes.
+- Edges carry counts and timings aggregated over many runs, so the graph shows hot paths and rare branches.
+
+## Reverse trace
+
+Given one output, the reverse trace returns the subgraph of every step that influenced it, ranks the steps most likely to have caused a bad result, and scores each step on the path.
+
+**1. Causal path.** Start at the output node and walk backwards along *data-flow* edges, not just the span tree. A data-flow edge exists when a step's input contains content produced by an earlier step: a tool result quoted in a prompt, a message passed in a handoff, a memory read of an earlier write. Detection runs in a fixed order: explicit IDs (tool-call, message and handoff IDs); then exact or n-gram (MinHash) text overlap; embedding similarity last, only as a flagged low-confidence edge that blame ignores unless confirmed. Instrumentors do not emit LangGraph state or memory reads and writes, so adapters derive those edges from checkpointer diffs and callbacks. Edge precision is measured against hand-labelled runs. Steps that ran but fed nothing into the output are pruned, which removes swarm chatter that never reached the output.
+
+**2. Blame / root cause.** Three signals combine into a ranked list of suspect steps:
+
+- *Judge*: an LLM judge reads the causal path in order and names the first step where the trajectory went wrong (step-by-step and all-at-once modes, as in the Who&When baselines).
+- *Spectrum*: across many runs of the same task, steps that appear more often in failing runs than passing runs score higher (spectrum-based fault localisation). Steps are matched across runs by a canonical signature: agent, step kind, tool or static node, and occurrence index within the agent's turn.
+- *Counterfactual replay*: for top suspects, replace the step's output with a corrected or alternative one, replay downstream, and test whether the final output flips (see Record and replay harness). This is the strongest evidence and the most expensive, so it runs only on the top 3.
+
+The result is a ranked set with confidence, not a single verdict, because one failure can have several valid causes.
+
+**3. Scores per step.** Every node on the causal path gets scores from pluggable evaluators: correctness of tool arguments, tool success, faithfulness of an LLM output to its inputs, instruction following, handoff appropriateness, cost and latency. Scores roll up to agent level and run level.
+
+## Record and replay harness
+
+Replay reruns an agent with one step's output changed, everything before that step held fixed, and decides statistically whether the final result changed.
+
+**Recording.** Every run stores each model, tool, MCP and A2A request and response in a cassette in object storage, keyed by step signature and call order. Internal agents record through the adapter; external agents record through the capture gateway.
+
+**Replay contract**
+
+| Part of the run | What replay does |
+| --- | --- |
+| Before step k | Served from the cassette, so the prefix reproduces exactly |
+| Step k | Its recorded output is replaced with the perturbation |
+| After step k, model calls | Live |
+| After step k, tool calls | Per-tool policy (below) |
+
+Resume point: LangGraph resumes from its checkpoint at step k. The other frameworks re-execute from the start with every call before step k served from the cassette.
+
+**Tool policy** (declared per tool in config)
+
+- Read-only and deterministic: called live inside the sandbox.
+- Side-effecting (email, payments, writes): never called. The recorded response is returned on an exact request match; otherwise a schema-valid simulated response is returned and flagged.
+- Undeclared: treated as side-effecting.
+
+**Perturbation source**, for each suspect step:
+
+1. Corrected output: a judge model rewrites the step's output to remove the suspected error.
+2. Reference output: taken from the suite's golden trajectory when one exists.
+3. Ablation: the step's contribution is removed (for example an empty tool result) to test whether it was needed at all.
+
+**Flip test.** The unchanged replay and the perturbed replay each run M times (default 8). A step is credited as a cause only when pass rates differ significantly (Fisher's exact test, p < 0.05). Effect size and a confidence interval are reported, and each suite run has a replay cost cap.
+
+**External agents.** A black-box agent cannot be paused mid-run. Replay works only if its calls go through the capture gateway and it can be restarted on the same task; the gateway then serves the cassette up to step k and injects the perturbation. Otherwise replay is off and blame uses judge and spectrum only.
+
+**Known limits.** Hidden non-determinism (clock, randomness), live external state, and cassette misses once a perturbed request differs. Every miss is logged and lowers that replay's confidence.
+
+## Framework adapters
+
+Every adapter does two jobs: a static recogniser that finds agent constructs in source, and a runtime hook that emits spans in our normalised schema. Where an OpenInference instrumentor exists, the runtime hook wraps it rather than re-implementing it.
+
+| Framework | Runtime source | Static recogniser looks for | Swarm edges captured |
+| --- | --- | --- | --- |
+| Any (agnostic) | OTel GenAI or OpenInference spans over OTLP | Generic call graph only | `invoke_agent` parent/child |
+| LangGraph / LangChain | OpenInference LangChain instrumentor + LangGraph callbacks | `StateGraph`, `add_node`, `add_edge`, conditional edges | Graph node transitions, state keys read and written |
+| CrewAI | OpenInference CrewAI instrumentor | `Agent`, `Task`, `Crew`, `Flow`, process type | Task delegation, agent-to-agent |
+| Microsoft Agent Framework / AutoGen 0.4 | Agent Framework's built-in OTel tracing; OpenInference AgentChat instrumentor for existing AutoGen agents | Agents, `GroupChat`, team classes, workflow executors and edges | Turn order, speaker selection |
+| Claude Agent SDK | OpenInference Claude Agent SDK instrumentor + SDK hooks | `query()`, client sessions, tool and MCP server definitions, subagents | Subagent spawns, tool use |
+| OpenAI Agents SDK | OpenInference OpenAI Agents instrumentor / trace processor | `Agent`, `handoffs`, `function_tool`, guardrails | Handoffs, guardrail trips |
+| Google ADK (Gemini) | OpenInference Google ADK instrumentor; Google GenAI for raw Gemini calls | `Agent`, `sub_agents`, `SequentialAgent`/`ParallelAgent`/`LoopAgent`, tools | Sub-agent transfer, A2A calls |
+
+AutoGen is in maintenance mode, with Microsoft Agent Framework 1.0 (April 2026) as its successor. AG2, the community fork, gets its own adapter in Phase 3. Remote agents (A2A, MCP servers, HTTP) are joined by propagating W3C trace context; when the remote side is not instrumented it appears as one opaque node with its inputs and outputs.
+
+## Graph data model
+
+One property graph holds static nodes, runtime steps and evaluation results, so the forward graph, reverse trace and scores are all queries over the same data.
+
+**Nodes**
+
+| Node type | Key fields |
+| --- | --- |
+| `CodeUnit` | id, kind (function, class, module), file, line range, language |
+| `AgentDef` | id, name, framework, system prompt hash, model, code unit |
+| `ToolDef` | id, name, schema, code unit |
+| `Run` | id, agent version (git SHA), task id, input, final output, pass/fail |
+| `Step` | id, run id, kind (llm, tool, handoff, retrieval, memory, guardrail), agent, input, output, tokens, cost, latency, span ids |
+| `Score` | id, step or run id, evaluator, value, rationale |
+| `Verdict` | id, run id, ranked suspect steps with confidence and evidence |
+
+**Edges**
+
+- Static: `CALLS`, `MAY_HANDOFF_TO`, `MAY_ROUTE_TO`, `USES_TOOL`, `DEFINED_IN`
+- Runtime: `PARENT_OF` (span tree), `FOLLOWS` (time order), `FEEDS` (data flow, with match method and confidence), `INSTANCE_OF` (step to static node)
+
+**Storage.** Raw spans land in an OTLP collector and are kept as Parquet in object storage (Google Cloud Storage, or an S3-compatible store in private environments). The graph lives in a graph-capable store; recommended start is Postgres with recursive CTEs (Cloud SQL on Google Cloud, self-managed Postgres in private environments), moving to a dedicated graph database only if reverse-trace queries get slow. Embeddings for content matching use pgvector in the same Postgres.
+
+## Deployment environments
+
+The engine is one portable core that runs entirely inside the user's boundary: their own Google Cloud project or a private non-cloud environment. Agent data, prompts and traces stay inside that boundary, and there is no vendor-hosted control plane. The one exception is an external judge API: the user approves it per project, and step content sent for judging then leaves the boundary.
+
+> _Diagram: deployment boundary · internal and external agents. Not exported; see the [source doc](https://claude.ai/artifact/XFr3xcXaL4S5EFb6TiigKC)._
+
+An internal agent reports through its adapter; an external agent either exports spans or routes its calls through the capture gateway, which forwards them to the real model and tool hosts.
+
+**Internal and external agents**
+
+|  | Internal agent | External agent |
+| --- | --- | --- |
+| Definition | Source code available to the engine | Third-party or remote; no source access |
+| Static pass | Full | Skipped |
+| Runtime capture | Framework adapter, in process | OTLP export if the agent emits it, otherwise the capture gateway |
+| Forward graph | Static and runtime merged | Runtime only; agents, tools and handoffs inferred from traffic |
+| Blame | Judge, spectrum, replay | Judge and spectrum; replay only if the agent can be re-run with recorded tool outputs |
+| Verdict points to | File, line, step, agent | Step and agent |
+
+**Capturing an external agent** (best first)
+
+1. **OTLP export.** The agent or its vendor sends OTel GenAI or OpenInference spans to the engine's collector, authenticated with mTLS or a token.
+2. **Capture gateway.** The agent's model, tool, MCP and A2A calls are routed through the engine's proxy, which records each request and response as a step. For HTTP model and tool calls the only agent-side change is a base URL. It cannot see MCP servers over stdio, local tools (code execution, file system) or hard-coded endpoints, and it handles streaming (SSE) responses explicitly. It doubles as the record/replay proxy.
+3. **Input and output only.** Only task inputs and final outputs are seen. The engine scores outputs and compares runs, but cannot build an internal graph.
+
+**Hosting modes**
+
+| Component | Google Cloud (user's project) | Private, non-cloud |
+| --- | --- | --- |
+| Packaging | Terraform module + container images | Helm chart for Kubernetes; Docker Compose for one host |
+| Compute | Cloud Run; GKE for large swarms | Kubernetes or VMs |
+| Span collector | OpenTelemetry Collector on Cloud Run | OpenTelemetry Collector |
+| Object storage | Cloud Storage | S3-compatible store (for example SeaweedFS) or local disk; not MinIO, whose community edition is archived |
+| Graph and vectors | Cloud SQL for PostgreSQL + pgvector | PostgreSQL + pgvector |
+| Job queue | Pub/Sub | NATS or Redis |
+| Secrets | Secret Manager | HashiCorp Vault or Kubernetes secrets |
+| Identity | Google IAM, IAP for the UI, Workload Identity | OIDC (Keycloak, Okta, AD FS) or LDAP |
+| LLM judge | Gemini or Claude on Vertex AI, or any API the user approves | Self-hosted open-weight model (vLLM), or an approved external API |
+| Replay sandbox | Cloud Run jobs | Kubernetes pods with gVisor or Firecracker |
+| Monitoring | Cloud Logging and Cloud Monitoring | Prometheus, Grafana, Loki |
+
+**Portability rules**
+
+- Every infrastructure service sits behind an interface (object store, queue, secrets, identity, judge provider); the core never calls a cloud SDK directly.
+- Air-gapped installs ship as an offline bundle of images and models, make no outbound calls, and use a self-hosted judge. Features that need an external API are switched off and shown as off.
+- One install per organisation; it evaluates many agents and projects, with access control per project.
+- Redaction and retention are set per project and applied at ingest, before anything is stored. Redaction uses deterministic pseudonymisation (a value always maps to the same token), so the judge and content matching still work on redacted data.
+
+## Security and tenancy
+
+The capture gateway is the highest-risk component: it sits in the path of an agent's model and tool traffic and holds provider keys, so it is locked down before anything else ships.
+
+**Threat model**
+
+| Threat | Control |
+| --- | --- |
+| Theft of provider API keys held by the gateway | Keys live only in Secret Manager or Vault, never in config or traces; fetched per request through workload identity; scoped per agent and project; rotated |
+| An agent uses the gateway as a free proxy | Each agent gets its own credential (mTLS client certificate or signed token) bound to one project; rate and spend limits per credential |
+| SSRF: the gateway is steered to internal hosts | Egress allowlist per project; private IP ranges and cloud metadata endpoints denied by default; DNS-rebinding checks |
+| Exposure of captured prompts and outputs | TLS everywhere; encryption at rest (customer-managed keys on Google Cloud); pseudonymisation at ingest; raw payloads need a separate role, and every access is audit-logged |
+| Crafted spans from an external agent (oversized payloads, prompt injection aimed at the judge) | Schema validation, size limits and quotas per agent; span content passed to judges as quoted data; judge output validated against a schema |
+| Replay triggers real side effects | Sandbox with no network except allowlisted read-only tools; side-effecting tools always stubbed |
+| Tampering with evaluation results | Append-only audit log of runs, verdicts and config changes; suite results signed |
+
+**Tenancy**
+
+- One install per organisation; a project is the unit of isolation.
+- Every Postgres row carries a project ID enforced by row-level security; object storage uses one prefix per project with matching access policies.
+- Caches (judge results, embeddings) are keyed by project and never shared across projects.
+- Roles: viewer (graphs and scores), analyst (raw payloads), admin (config, credentials, egress rules). Sign-in through Google IAM groups or OIDC.
+- Regulated data can get a separate database schema, or a separate install, per project.
+
+## Scale and cost
+
+Replay dominates cost, so it runs only on selected failures under a hard budget. The figures below are planning targets, to be replaced by measurements from the Phase 1 reference agent.
+
+**Planning targets**
+
+| Quantity | Target |
+| --- | --- |
+| Steps per run | 50 typical, up to 2,000 for a large swarm |
+| Payload per step | 8 KB median; 1 MB cap, larger payloads stored once by content hash |
+| Runs per suite | tasks × N, e.g. 200 tasks × 5 = 1,000 runs |
+| Raw data per suite | about 400 MB at the typical values above |
+| Ingest | 1,000 runs per hour sustained on the smallest install |
+| Retention (default, configurable) | Raw payloads 30 days; graphs, scores and verdicts 1 year |
+
+**Cost per suite run** = judge calls + embeddings + replay reruns (the agent's own model spend during replay counts here).
+
+- **Judge:** rule and reference evaluators run first and are free. The judge scores only the causal path of failed runs plus a sample of passing runs. Results are cached by step hash and evaluator version.
+- **Embeddings:** only for steps that ID and text-overlap matching could not link.
+- **Replay:** per failed run selected, one shared baseline (8 reruns) plus 8 reruns for each of the top 3 suspects = 32 reruns, corrected-output perturbation only. Reference and ablation perturbations are opt-in.
+- **Budget:** each suite run has a spend cap with a hard stop, and the UI shows spend by component.
+
+## Evaluation and scoring engine
+
+The engine runs an agent against a suite of tasks, builds both graphs for every run, scores every step, and compares results between agent versions.
+
+**Evaluator types**
+
+| Type | Examples | Cost |
+| --- | --- | --- |
+| Rule | Tool call succeeded, JSON schema valid, handoff target allowed, step count under budget | Free |
+| Reference | Final answer matches expected, tool args match golden trajectory | Free |
+| LLM judge | Faithfulness to inputs, instruction following, reasoning quality, blame | Per call |
+| Counterfactual | Replay with a step changed; does the output flip | Several agent runs |
+
+Evaluators are plugins with one interface: take a `Step` or `Run` plus its causal context, return a `Score` with value and rationale. Judges are model-agnostic, so a Claude, GPT or Gemini judge can be swapped in, and judge disagreement is reported rather than hidden.
+
+**Suite runs.** A suite is a list of tasks with optional expected outputs or golden trajectories. Each task runs N times (default 5) because agents are non-deterministic; spectrum-based blame needs both passing and failing runs of the same task.
+
+**Regression view.** Two agent versions on the same suite produce a diff: pass-rate change, new failing paths in the forward graph, and steps whose scores dropped.
+
+**Validating the engine itself.** No phase gate passes until the engine's own outputs are measured. Fault injection means deliberately breaking one step in a known agent (a wrong tool argument, a bad retrieval, a wrong handoff, corrupted memory), so the true cause is known.
+
+| Benchmark or set | What it tests | Metric |
+| --- | --- | --- |
+| Fault injection on our reference agents | Every component: span-to-code match, data-flow edges, spectrum, replay | Precision and recall per component; blame top-3 step accuracy |
+| [TraceElephant](https://arxiv.org/html/2604.22708) | Blame with full traces and reproducible environments, including replay | Agent- and step-level accuracy, top-3 step accuracy |
+| [MP-Bench](https://arxiv.org/html/2603.25001v1) | Ranked blame where several causes are valid | nDCG |
+| [Who&When](https://arxiv.org/pdf/2505.00212v3) | Judge-only blame on output-only logs | Agent- and step-level accuracy, compared with published methods |
+| Human-labelled sample, 50 runs per reference agent | Per-step score calibration and judge reliability | Correlation with human labels; Cohen's kappa between judges |
+
+## Architecture decisions
+
+| # | Decision | Alternatives considered | Why | Consequence |
+| --- | --- | --- | --- | --- |
+| ADR-1 | Ingest OTel GenAI and OpenInference, normalise to one internal schema | Custom SDK only; one schema only | Both are already emitted by existing instrumentors; zero agent code changes for most users | Must track two evolving specs; a mapping layer to maintain |
+| ADR-2 | Merge static + runtime graphs | Runtime only; static only | Runtime alone cannot show untested paths or link to code; static alone cannot see dynamic tools or LLM routing | Static recognisers needed per framework |
+| ADR-3 | Reverse trace follows data-flow edges, not the span tree | Span parent/child only | In swarms, causality crosses branches (a tool result reused three agents later) | Content matching adds cost and some false links; each edge carries a confidence |
+| ADR-4 | Blame returns a ranked set with evidence | Single root cause | Failures often have more than one valid cause (MP-Bench) | UI and metrics must handle top-k |
+| ADR-5 | Python core, TypeScript adapters later | All TypeScript; Go | Most target frameworks are Python-first; best tooling for static analysis and evals | TS agents get runtime capture from Phase 1 (OTLP, OpenInference JS) and static analysis in Phase 3 |
+| ADR-6 | Postgres + pgvector for the graph at start | Neo4j; Kùzu; Spanner Graph | One store that runs as Cloud SQL or self-managed Postgres; recursive CTEs handle paths of agent-run size | Revisit if reverse-trace query time grows too large |
+| ADR-7 | Data-flow edges and span-to-code links use explicit IDs first, then text overlap; embeddings only as flagged low-confidence edges | Embedding similarity as the primary method | Boilerplate and paraphrase make embeddings link unrelated steps | Some real edges are missed when agents paraphrase; tracked as edge recall |
+| ADR-8 | The capture gateway doubles as the record/replay proxy | A separate replay service; framework-only replay | One component sees every call, for internal and external agents alike | The gateway is on the critical path; needs the threat model and high availability |
+
+## Risks and open questions
+
+**Risks**
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| Spec churn: OTel GenAI conventions are in Development | Attribute renames break ingest | Versioned mapping layer; contract tests per instrumentor version |
+| Data-flow edges inferred wrongly by content matching | Wrong causal path, wrong blame | Prefer explicit IDs; confidence on every edge; show inferred edges dashed |
+| LLM-judge bias and cost | Unreliable or expensive scores | Rule evaluators first; judge ensembles on disputed steps; cache judge calls |
+| Counterfactual replay has side effects (emails sent, writes made) | Real-world damage during evaluation | Replay only in sandbox mode with tools stubbed from recorded outputs |
+| Sensitive data in captured prompts and outputs | Privacy and compliance exposure | Redaction hooks at ingest; per-project retention policy |
+| Dynamic code (generated tools, `eval`) invisible to static pass | Gaps in forward graph | Runtime-only nodes fill gaps; flagged in UI |
+
+**Open questions**
+
+- [ ] Which LangGraph agent is the Phase 1 reference target?
+- [ ] Budget ceiling per suite run for judge and replay spend?
+- [ ] Which external capture path matters first: OTLP export or the capture gateway?
+- [ ] Must private installs run fully air-gapped, ruling out any external judge API?
+- [ ] Confirm the proposed numeric phase gates in the roadmap.
+- [ ] Open-source licence for the engine, and licence terms of each benchmark dataset before use.
+
+## Roadmap
+
+Runtime tracing ships first because it gives value on any agent with no code analysis; static merge follows once blame is proven.
+
+> _Diagram: roadmap · 5 phases, 4 gates. Not exported; see the [source doc](https://claude.ai/artifact/XFr3xcXaL4S5EFb6TiigKC)._
+
+Each gate must pass before the next phase starts; no dates are set until the open questions are answered. Gate thresholds are proposals to confirm.
