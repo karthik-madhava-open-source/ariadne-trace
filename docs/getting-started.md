@@ -46,7 +46,7 @@ No `protoc`, database or cloud account is needed. The collector keeps runs in me
 ## Build
 
 ```sh
-git clone https://github.com/karthikmadhava/ariadne-trace.git
+git clone https://github.com/karthik-madhava-open-source/ariadne-trace.git
 cd ariadne-trace
 cargo build --workspace            # debug build, about 30 s on a laptop the first time
 cargo build --workspace --release  # optional: optimised binaries in target/release/
