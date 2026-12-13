@@ -8,6 +8,9 @@
 //! Step 2 adds the static code map and the forward graph ([`StaticGraph`],
 //! [`ForwardGraph`]) and the `INSTANCE_OF` link from steps to static nodes.
 //!
+//! Step 3 adds data-flow `FEEDS` edges, per-step [`Score`]s and ranked
+//! [`Verdict`]s (crates `ariadne-trace-reverse` and `ariadne-trace-blame`).
+//!
 //! Step 1 of the build populates [`Run`], [`Step`], [`AgentDef`], [`ToolDef`] and
 //! the runtime edges [`EdgeKind::ParentOf`] and [`EdgeKind::Follows`]. The other
 //! types are defined now so later steps (static pass, blame, scoring) extend
@@ -234,10 +237,13 @@ pub struct Score {
 #[serde(tag = "type", content = "id", rename_all = "snake_case")]
 pub enum ScoreTarget {
     Step(SpanId),
+    /// One agent within one run: `<run id>/<agent name>`.
+    Agent(String),
     Run(TraceId),
 }
 
-/// A ranked root-cause verdict for one run (step 3).
+/// A ranked root-cause verdict for one run (step 3). A failure can have more
+/// than one valid cause, so this is a ranked set, best first, not one answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Verdict {
     pub id: String,
@@ -248,7 +254,15 @@ pub struct Verdict {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Suspect {
     pub step_id: SpanId,
+    /// Agent the step ran under, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Combined score in [0, 1].
     pub confidence: f64,
+    /// Each blame signal's own value in [0, 1], keyed by signal name
+    /// (`judge`, `spectrum`, `rules`, later `counterfactual`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub signals: BTreeMap<String, f64>,
     pub evidence: Vec<String>,
 }
 
@@ -283,6 +297,10 @@ pub enum MatchMethod {
     TextOverlap,
     Embedding,
     Signature,
+    /// A router's output names the step that ran next (control dependency).
+    Routing,
+    /// A container step's output repeats what a step inside it produced.
+    Containment,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

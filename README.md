@@ -19,7 +19,7 @@ The project is **Ariadne Trace**, called **Ariadne** for short. The package name
 
 ## Status
 
-Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) and step 2 (forward flow graph, see [docs/forward-graph.md](docs/forward-graph.md)) are in review. Steps 3 and 4 (reverse trace and blame, record and replay) follow.
+Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) and step 2 (forward flow graph, see [docs/forward-graph.md](docs/forward-graph.md)) are merged. Step 3 (reverse trace and blame, see [docs/reverse-trace.md](docs/reverse-trace.md)) is in review. Step 4 (record and replay) follows.
 
 ## Layout
 
@@ -30,7 +30,9 @@ Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph mode
 | `crates/ariadne-trace-collector` | OTLP/HTTP receiver (`POST /v1/traces`) and run-graph API (`GET /v1/runs/{id}`) |
 | `crates/ariadne-trace-static` | Static pass: tree-sitter parse of Python, SCIP call resolution, LangGraph/LangChain recogniser (graphs, nodes, routers, tools, models) |
 | `crates/ariadne-trace-forward` | Merges the static map with runs: step-to-code matching, hit counts, unhit paths, runtime-only nodes, match precision/recall |
-| `adapters/langgraph` | Python adapter for LangGraph plus a deterministic reference agent |
+| `crates/ariadne-trace-reverse` | Reverse trace: data-flow (`FEEDS`) edges, causal path from an output, per-step rule scores and roll-ups, edge precision/recall |
+| `crates/ariadne-trace-blame` | Blame: LLM judge (Claude or OpenAI-compatible), spectrum-based fault localisation, ranked verdicts; TraceElephant and Who&When benchmark CLI |
+| `adapters/langgraph` | Python adapter for LangGraph plus a deterministic reference agent with fault injection (`ARIADNE_FAULT`) |
 | `scripts/e2e.sh` | Starts the collector, runs the reference agent, checks the run graph and the forward graph |
 | `scripts/scip-index.sh` | Generates a SCIP index for a Python agent with scip-python |
 
@@ -50,6 +52,12 @@ scripts/scip-index.sh adapters/langgraph /tmp/ref.scip     # optional; needs Nod
 cargo run -p ariadne-trace-forward -- --src adapters/langgraph --scip /tmp/ref.scip \
   --run crates/ariadne-trace-ingest/tests/fixtures/openinference_langgraph.pb \
   --labels adapters/langgraph/reference_agent/match_labels.json --tiers > forward.json
+```
+
+Reverse trace and blame for a fault-injection suite (the injected bad retrieval ranks first):
+
+```sh
+cargo run -p ariadne-trace-blame -- runs --run crates/ariadne-trace-blame/tests/fixtures/suite_wrong_doc.pb --expect 714000
 ```
 
 Instrument your own LangGraph agent:

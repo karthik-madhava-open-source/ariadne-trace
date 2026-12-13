@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ariadne-trace-model", "crates/ariadne-trace-ingest", "crates/ariadne-trace-collector", "crates/ariadne-trace-static", "crates/ariadne-trace-forward"]
+members = ["crates/ariadne-trace-model", "crates/ariadne-trace-ingest", "crates/ariadne-trace-collector", "crates/ariadne-trace-static", "crates/ariadne-trace-forward", "crates/ariadne-trace-reverse", "crates/ariadne-trace-blame"]
 
 [workspace.package]
 edition = "2021"
