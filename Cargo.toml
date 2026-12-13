@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/ae-model", "crates/ae-ingest", "crates/ae-collector"]
+members = ["crates/ae-model", "crates/ae-ingest", "crates/ae-collector", "crates/ae-static", "crates/ae-forward"]
 
 [workspace.package]
 edition = "2021"

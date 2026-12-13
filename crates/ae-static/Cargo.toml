@@ -1,0 +1,16 @@
+[package]
+name = "ae-static"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ae-model = { version = "0.1.0", path = "../ae-model" }
+protobuf = "=3.7.2"
+scip = "0.10"
+serde_json = "1"
+thiserror = "2"
+tree-sitter = "0.25"
+tree-sitter-python = "0.25"
+walkdir = "2"

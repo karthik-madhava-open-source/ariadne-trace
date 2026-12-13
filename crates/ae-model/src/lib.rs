@@ -5,6 +5,9 @@
 //! the same data. This crate defines the node and edge types; storage lives
 //! elsewhere.
 //!
+//! Step 2 adds the static code map and the forward graph ([`StaticGraph`],
+//! [`ForwardGraph`]) and the `INSTANCE_OF` link from steps to static nodes.
+//!
 //! Step 1 of the build populates [`Run`], [`Step`], [`AgentDef`], [`ToolDef`] and
 //! the runtime edges [`EdgeKind::ParentOf`] and [`EdgeKind::Follows`]. The other
 //! types are defined now so later steps (static pass, blame, scoring) extend
@@ -13,6 +16,11 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+mod forward;
+pub use forward::{
+    Coverage, ForwardEdge, ForwardGraph, ForwardNode, StaticGraph, StaticNode, StaticNodeKind, StepMatch,
+};
 
 /// Hex-encoded 16-byte trace id. One OTel trace maps to one [`Run`].
 pub type TraceId = String;
@@ -58,7 +66,7 @@ pub enum CodeUnitKind {
     Module,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
     Python,
@@ -266,7 +274,7 @@ pub enum EdgeKind {
 }
 
 /// How a FEEDS or INSTANCE_OF edge was matched (step 2 and 3).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchMethod {
     ExplicitId,
