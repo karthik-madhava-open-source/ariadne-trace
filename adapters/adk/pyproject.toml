@@ -1,0 +1,29 @@
+[project]
+name = "ariadne-trace-adk"
+version = "0.1.0"
+description = "Ariadne Trace adapter for Google ADK: OpenInference or native ADK spans plus code locations, exported over OTLP"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+dependencies = [
+    "google-adk>=2.0",
+    "openinference-instrumentation-google-adk>=1.1",
+    "opentelemetry-sdk>=1.30",
+    "opentelemetry-exporter-otlp-proto-http>=1.30",
+]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ariadne_trace_adk"]
+
+[tool.uv]
+package = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

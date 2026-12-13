@@ -76,6 +76,8 @@ Judges see the path as numbered JSON lines inside `<trace>` tags, each with the 
 
 **Edges on the reference run** (revenue question, 16 steps, 25 hand-labelled edges in `adapters/langgraph/reference_agent/reverse_labels.json`): precision 1.000, recall 1.000; the causal path is the 9 labelled steps and the target is the writer's model call.
 
+**Google ADK** (`crates/ariadne-trace-reverse/tests/adk.rs`, native and OpenInference spans): the full 8-step path from the coordinator's model call through the `transfer_to_agent` hand-off, the researcher's three model calls and two tools, to the writer, with nothing pruned.
+
 **Fault injection** (`adapters/langgraph/scripts/capture_suite.py`, set `ARIADNE_FAULT`): six real runs per fault, faults on in three. Outcome set by whether the answer contains `714000`. Rank of the injected step in each failing run's verdict, no judge:
 
 | Fault | Injected step | Output spectrum + rules | Coverage spectrum + rules | Rules only |
@@ -108,7 +110,6 @@ cargo run -p ariadne-trace-blame -- runs --run crates/ariadne-trace-blame/tests/
 
 ## Limits and follow-ups
 
-- Checked by hand against the Google ADK fixtures in PR 10 (native and OpenInference spans): the full 8-step path from coordinator to writer is found, including the `transfer_to_agent` hand-off. A test on those fixtures belongs here once both PRs are merged.
 - Counterfactual replay, the strongest signal, is step 4 (record and replay).
 - LangGraph state and memory reads and writes come only from what the instrumentor puts in span inputs and outputs; checkpointer-diff edges need adapter work.
 - No embedder ships; the `Embedder` trait is the hook (pgvector with the Postgres store).

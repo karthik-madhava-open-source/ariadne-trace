@@ -11,7 +11,7 @@ Every run becomes two graphs:
 
 A record-and-replay harness stores every model/tool call in cassettes so a suspect step can be changed and the run replayed to test whether the outcome flips.
 
-Ingest accepts OTel GenAI and OpenInference spans, with adapters for LangGraph (first), CrewAI, Microsoft Agent Framework, Claude Agent SDK, OpenAI Agents SDK and Google ADK. Static analysis targets Python and TypeScript agents. The backend is written in **Rust**, and Ariadne Trace is self-hosted in your own Google Cloud project or a private environment.
+Ingest accepts OTel GenAI and OpenInference spans. Adapters exist for LangGraph and Google ADK, with CrewAI, Microsoft Agent Framework, Claude Agent SDK and OpenAI Agents SDK planned. Static analysis targets Python and TypeScript agents. The backend is written in **Rust**, and Ariadne Trace is self-hosted in your own Google Cloud project or a private environment.
 
 ## Name
 
@@ -19,7 +19,14 @@ The project is **Ariadne Trace**, called **Ariadne** for short. The package name
 
 ## Status
 
-Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) and step 2 (forward flow graph, see [docs/forward-graph.md](docs/forward-graph.md)) are merged. Step 3 (reverse trace and blame, see [docs/reverse-trace.md](docs/reverse-trace.md)) is in review. Step 4 (record and replay) follows.
+Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) and step 2 (forward flow graph, see [docs/forward-graph.md](docs/forward-graph.md)) are merged. Google ADK has adapter, ingest and static-pass support (see [docs/google-adk.md](docs/google-adk.md)). Step 3 (reverse trace and blame, see [docs/reverse-trace.md](docs/reverse-trace.md)) is in review. Step 4 (record and replay) follows.
+
+## Documentation
+
+- [Getting started](docs/getting-started.md): build Ariadne Trace, run the collector, instrument a LangGraph agent and produce its forward flow graph.
+- [Reference](docs/reference.md): command-line tools, collector HTTP API, environment variables (`ARIADNE_*`) and span attributes.
+- [Development](docs/development.md): repository layout, tests, the end-to-end script and fixtures, for contributors.
+- [Forward flow graph](docs/forward-graph.md), [reverse trace and blame](docs/reverse-trace.md), [design spec](docs/design-spec.md) and [FAQ](docs/FAQ.md).
 
 ## Layout
 
@@ -28,15 +35,19 @@ Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph mode
 | `crates/ariadne-trace-model` | Graph model: runs, steps, agents, tools, scores, verdicts, edge kinds |
 | `crates/ariadne-trace-ingest` | Decodes OTLP exports and normalises OTel GenAI and OpenInference spans into a run graph |
 | `crates/ariadne-trace-collector` | OTLP/HTTP receiver (`POST /v1/traces`) and run-graph API (`GET /v1/runs/{id}`) |
-| `crates/ariadne-trace-static` | Static pass: tree-sitter parse of Python, SCIP call resolution, LangGraph/LangChain recogniser (graphs, nodes, routers, tools, models) |
+| `crates/ariadne-trace-static` | Static pass: tree-sitter parse of Python, SCIP call resolution, LangGraph/LangChain recogniser (graphs, nodes, routers, tools, models), Google ADK recogniser (apps, agents, sub-agents, hand-offs, tools, models) |
 | `crates/ariadne-trace-forward` | Merges the static map with runs: step-to-code matching, hit counts, unhit paths, runtime-only nodes, match precision/recall |
 | `crates/ariadne-trace-reverse` | Reverse trace: data-flow (`FEEDS`) edges, causal path from an output, per-step rule scores and roll-ups, edge precision/recall |
 | `crates/ariadne-trace-blame` | Blame: LLM judge (Claude or OpenAI-compatible), spectrum-based fault localisation, ranked verdicts; TraceElephant and Who&When benchmark CLI |
 | `adapters/langgraph` | Python adapter for LangGraph plus a deterministic reference agent with fault injection (`ARIADNE_FAULT`) |
-| `scripts/e2e.sh` | Starts the collector, runs the reference agent, checks the run graph and the forward graph |
+| `adapters/adk` | Python adapter for Google ADK (OpenInference or native ADK spans) plus a deterministic reference agent |
+| `scripts/e2e.sh` | Starts the collector, runs the LangGraph reference agent, checks the run graph and the forward graph |
+| `scripts/e2e-adk.sh` | The same for the ADK reference agent, in both span sources |
 | `scripts/scip-index.sh` | Generates a SCIP index for a Python agent with scip-python |
 
 ## Quick start
+
+The full walkthrough, with prerequisites, is in [getting started](docs/getting-started.md).
 
 ```sh
 cargo run -p ariadne-trace-collector            # listens on 127.0.0.1:4318, the standard OTLP/HTTP port
@@ -73,12 +84,27 @@ def planner(state): ...
 provider.shutdown()     # flush before exit
 ```
 
+Instrument a Google ADK agent (details in [docs/google-adk.md](docs/google-adk.md)):
+
+```python
+from ariadne_trace_adk import instrument, code_location
+
+provider = instrument(service_name="my-agent")   # or mode="native" for ADK's own GenAI spans
+
+@code_location          # optional: stamps the tool's span with file, function and line
+def search_docs(query: str) -> str: ...
+
+provider.shutdown()
+```
+
 ## Tests
 
 ```sh
 cargo test --workspace
 (cd adapters/langgraph && uv run pytest -q)
+(cd adapters/adk && uv run pytest -q)
 scripts/e2e.sh
+scripts/e2e-adk.sh
 ```
 
 ## Contributing
