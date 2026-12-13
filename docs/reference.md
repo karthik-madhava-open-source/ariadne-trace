@@ -23,7 +23,7 @@ Command-line tools, HTTP routes, environment variables and span attributes, as t
 | `ARIADNE_JUDGE_MODEL` | `ariadne-trace-blame` | `claude-opus-5-5` (anthropic) | Judge model. Required for `openai` and `agentracer`. |
 | `ARIADNE_JUDGE_EFFORT` | `ariadne-trace-blame --judge anthropic` | `medium` | Claude effort level for the judge. |
 | `ARIADNE_JUDGE_BASE_URL` | `ariadne-trace-blame` | `https://api.anthropic.com` (anthropic) | API base URL. Required for `openai` and `agentracer`, for example `http://127.0.0.1:8000/v1` for vLLM. |
-| `ARIADNE_JUDGE_API_KEY` | `ariadne-trace-blame --judge openai\|agentracer` | unset | Bearer token for an OpenAI-compatible endpoint. |
+| `ARIADNE_JUDGE_API_KEY` | `ariadne-trace-blame` | unset | Bearer token for an OpenAI-compatible endpoint. For `--judge anthropic`, used as the Claude API key when `ANTHROPIC_API_KEY` is unset. |
 | `ARIADNE_JUDGE_FORMAT` | `ariadne-trace-blame --judge openai` | `json` | `json` (schema-constrained JSON) or `answer-tag` (AgenTracer's `<answer>agent \| step</answer>`). |
 | `ARIADNE_BENCH_DIR` | `scripts/bench-blame.sh` | `.bench` | Where datasets, judge caches and results go. |
 | `ARIADNE_BENCH_MAX_CALLS` | `scripts/bench-blame.sh` | `2000` | Hard cap on paid judge calls per run. |

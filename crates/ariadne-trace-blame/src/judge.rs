@@ -152,12 +152,14 @@ pub struct AnthropicJudge {
 impl AnthropicJudge {
     pub const DEFAULT_MODEL: &'static str = "claude-opus-5-5";
 
-    /// Reads `ANTHROPIC_API_KEY`; model from `ARIADNE_JUDGE_MODEL` or
+    /// Reads `ANTHROPIC_API_KEY`, or `ARIADNE_JUDGE_API_KEY` when that is
+    /// unset (some hosted environments reserve the Anthropic name); model from `ARIADNE_JUDGE_MODEL` or
     /// [`Self::DEFAULT_MODEL`]; base URL from `ARIADNE_JUDGE_BASE_URL` or
     /// `https://api.anthropic.com`.
     pub fn from_env() -> Result<Self, String> {
-        let api_key =
-            std::env::var("ANTHROPIC_API_KEY").map_err(|_| "ANTHROPIC_API_KEY is not set".to_string())?;
+        let api_key = std::env::var("ANTHROPIC_API_KEY")
+            .or_else(|_| std::env::var("ARIADNE_JUDGE_API_KEY"))
+            .map_err(|_| "neither ANTHROPIC_API_KEY nor ARIADNE_JUDGE_API_KEY is set".to_string())?;
         Ok(Self {
             api_key,
             model: std::env::var("ARIADNE_JUDGE_MODEL").unwrap_or_else(|_| Self::DEFAULT_MODEL.into()),
