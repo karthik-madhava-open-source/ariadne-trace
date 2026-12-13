@@ -25,8 +25,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: astral-sh/setup-uv@v6
-      - name: Adapter tests
+      - name: Adapter tests (LangGraph)
         working-directory: adapters/langgraph
         run: uv run pytest -q
-      - name: End to end
+      - name: Adapter tests (Google ADK)
+        working-directory: adapters/adk
+        run: uv run pytest -q
+      - name: End to end (LangGraph)
         run: scripts/e2e.sh
+      - name: End to end (Google ADK)
+        run: scripts/e2e-adk.sh

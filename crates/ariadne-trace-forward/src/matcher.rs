@@ -3,16 +3,17 @@
 //! Tiers run in the order the design spec sets, and the first tier that gives a
 //! unique answer wins:
 //!
-//! 1. Registered name: graph name, graph-node name, tool name, model name,
-//!    agent name. Graph nodes are looked up within the graph the enclosing
+//! 1. Registered name: graph name (or GenAI workflow name), graph-node name,
+//!    tool name, model name, agent name. Graph nodes are looked up within the graph the enclosing
 //!    workflow step matched, so two graphs with a `planner` node do not clash.
 //! 2. Code location: the adapter-stamped `code.file.path` and
 //!    `code.line.number` pick the innermost function; a construct implemented
 //!    by that function (graph node, router, tool) is preferred over the
 //!    function itself.
 //! 3. Signature: the step's name compared with static names of compatible
-//!    kinds after normalisation, and for model calls the one model client the
-//!    parent step's function references.
+//!    kinds after normalisation, for model calls the one model client the
+//!    parent step's function references, and for a workflow step the one
+//!    graph that calls the agents under it.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -136,6 +137,16 @@ fn compatible(kind: StepKind) -> &'static [StaticNodeKind] {
     }
 }
 
+/// Registered name of the workflow a step runs: OTel GenAI's
+/// `gen_ai.workflow.name`, the name in an `invoke_workflow {name}` span name,
+/// or the span name itself (LangGraph's root span is named after the graph).
+pub fn workflow_name(step: &Step) -> &str {
+    if let Some(n) = step.attributes.get("gen_ai.workflow.name").and_then(|v| v.as_str()) {
+        return n;
+    }
+    step.name.strip_prefix("invoke_workflow ").unwrap_or(&step.name)
+}
+
 fn normalise(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -169,6 +180,32 @@ pub fn match_run(idx: &StaticIndex, run: &RunGraph, cfg: MatchConfig) -> Vec<Ste
             .or_else(|| cfg.signature.then(|| ctx.by_signature()).flatten());
         if let Some(m) = m {
             matched.insert(&step.id, m);
+        }
+    }
+
+    // A workflow step still unmatched (ADK's OpenInference root span is named
+    // after the app, not the agent): the one graph that calls the agents its
+    // agent children matched.
+    if cfg.signature {
+        let open: Vec<&Step> = run
+            .steps
+            .iter()
+            .filter(|s| s.kind == StepKind::Workflow && !matched.contains_key(s.id.as_str()))
+            .collect();
+        for wf in open {
+            let agents: BTreeSet<&str> = run
+                .children(&wf.id)
+                .into_iter()
+                .filter(|c| c.kind == StepKind::Agent)
+                .filter_map(|c| matched.get(c.id.as_str()))
+                .map(|(id, ..)| id.as_str())
+                .collect();
+            let graphs = idx.graph.nodes.iter().filter(|n| n.kind == StaticNodeKind::Graph).filter(|g| {
+                idx.out(&g.id).iter().any(|(k, to)| *k == EdgeKind::Calls && agents.contains(to))
+            });
+            if let Some(g) = unique(graphs.map(|n| n.id.as_str())) {
+                matched.insert(&wf.id, (g.to_string(), MatchMethod::Signature, CONF_SIGNATURE_EXACT));
+            }
         }
     }
 
@@ -220,7 +257,7 @@ impl Ctx<'_, '_> {
         let found = |id: &str| Some((id.to_string(), MatchMethod::RegisteredName, CONF_NAME));
         match s.kind {
             StepKind::Workflow => {
-                let graphs = self.idx.named(S::Graph, &s.name);
+                let graphs = self.idx.named(S::Graph, workflow_name(s));
                 match graphs {
                     [one] => found(one),
                     [] => None,

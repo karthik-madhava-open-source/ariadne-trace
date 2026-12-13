@@ -12,7 +12,9 @@
 //!   `MAY_ROUTE_TO` edges, a router's decision counts on its edge to the next
 //!   node, and parent-child steps count on the `CALLS` or `USES_TOOL` edge that
 //!   links their static nodes; a tool call counts on the `USES_TOOL` edge
-//!   from the model whose output requested it (by tool-call id);
+//!   from the model whose output requested it (by tool-call id); an agent
+//!   step that follows a sibling agent's `transfer_to_agent` call counts on
+//!   `MAY_HANDOFF_TO`;
 //!   transitions with no static edge become runtime-only edges.
 //!
 //! [`metrics`] scores matches against hand labels (precision and recall).
@@ -138,11 +140,33 @@ impl Agg {
             }
         }
 
+        // Hand-offs: an agent step that follows a sibling agent step which
+        // called `transfer_to_agent` (Google ADK runs the target next to the
+        // agent that handed off, not under it).
+        let mut handed_to: BTreeSet<&str> = BTreeSet::new();
+        for e in run.edges_of(EdgeKind::ParentOf) {
+            let Some(next) = run.step(&e.to).filter(|s| s.kind == StepKind::Agent) else { continue };
+            let prev = run
+                .children(&e.from)
+                .into_iter()
+                .filter(|s| s.kind == StepKind::Agent && s.start_unix_nano < next.start_unix_nano)
+                .max_by_key(|s| s.start_unix_nano);
+            let Some(prev) = prev.filter(|p| transferred(run, p)) else { continue };
+            let gap = next.start_unix_nano.saturating_sub(prev.end_unix_nano);
+            let (pk, nk) = (&by_step[prev.id.as_str()], &by_step[next.id.as_str()]);
+            self.traverse(EdgeKind::MayHandoffTo, pk, nk, rid, gap);
+            handed_to.insert(next.id.as_str());
+        }
+
         // Parent-child: the static edge linking them, if any.
         for e in run.edges_of(EdgeKind::ParentOf) {
             let (Some(p), Some(c)) = (run.step(&e.from), run.step(&e.to)) else { continue };
             // Workflow-to-node is graph membership, covered by route edges.
             if p.kind == StepKind::Workflow && c.kind == StepKind::Node {
+                continue;
+            }
+            // Reached by a hand-off, counted above.
+            if handed_to.contains(c.id.as_str()) {
                 continue;
             }
             let (pk, ck) = (&by_step[p.id.as_str()], &by_step[c.id.as_str()]);
@@ -154,15 +178,17 @@ impl Agg {
         }
 
         // Model to tool: the tool step's call id appears in an earlier model
-        // step's output (the tool call it requested).
+        // step's output (the tool call it requested). Earlier by start time:
+        // Google ADK keeps the model span open while the tools it asked for
+        // run, so the requester may not have ended yet.
         for t in run.steps.iter().filter(|s| s.kind == StepKind::Tool) {
             let Some(call_id) = t.tool_call_id.as_deref() else { continue };
             let requester = run
                 .steps
                 .iter()
-                .filter(|s| s.kind == StepKind::Llm && s.end_unix_nano <= t.start_unix_nano)
+                .filter(|s| s.kind == StepKind::Llm && s.start_unix_nano < t.start_unix_nano)
                 .filter(|s| s.output.as_deref().is_some_and(|o| o.contains(call_id)))
-                .max_by_key(|s| s.end_unix_nano);
+                .max_by_key(|s| s.start_unix_nano);
             if let Some(l) = requester {
                 let (lk, tk) = (&by_step[l.id.as_str()], &by_step[t.id.as_str()]);
                 let gap = t.start_unix_nano.saturating_sub(l.end_unix_nano);
@@ -309,6 +335,25 @@ fn static_link(idx: &StaticIndex, p: &str, c: &str) -> Option<(EdgeKind, String,
     }
     None
 }
+
+/// Whether `agent` handed off: a `transfer_to_agent` tool step below it.
+fn transferred(run: &RunGraph, agent: &Step) -> bool {
+    let mut stack = vec![agent.id.as_str()];
+    while let Some(id) = stack.pop() {
+        for c in run.children(id) {
+            if c.kind == StepKind::Tool && c.tool_name.as_deref() == Some(HANDOFF_TOOL) {
+                return true;
+            }
+            if c.kind != StepKind::Agent {
+                stack.push(c.id.as_str());
+            }
+        }
+    }
+    false
+}
+
+/// Google ADK's hand-off tool.
+const HANDOFF_TOOL: &str = "transfer_to_agent";
 
 /// The `INSTANCE_OF` edges for a set of matches, for storing alongside a run.
 pub fn instance_of_edges(matches: &[StepMatch]) -> Vec<Edge> {
