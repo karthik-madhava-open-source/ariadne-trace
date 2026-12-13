@@ -151,7 +151,11 @@ fn load_task_dir(dir: &Path, prefix: &str) -> Result<Option<Case>, String> {
                 agent: s(&r["agent_name"]).unwrap_or_else(|| "Unknown".into()),
                 input: input.filter(|v| !v.is_null()).map(|v| s(&v).unwrap_or_default()),
                 output: output.unwrap_or_default(),
-                tool: r.get("tool_logs").filter(|t| !t.is_null()).cloned(),
+                // A tool execution record (an object with the tool's outputs)
+                // becomes its own step. A list of tool *calls* is already in
+                // the model's output, and its results arrive in the next
+                // record's input, so it adds no step.
+                tool: r.get("tool_logs").filter(|t| t.is_object()).cloned(),
             }
         })
         .collect();
