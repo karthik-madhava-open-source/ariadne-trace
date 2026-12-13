@@ -156,3 +156,101 @@ fn agents_and_tools_are_collected_with_framework_and_model() {
         assert!(g.tools[0].description.as_deref().unwrap().starts_with("Evaluate a basic arithmetic"));
     }
 }
+
+// --- ADK 2: graph Workflow, MCP toolset, A2A remote agent --------------------
+//
+// `adk2_workflow_*.pb` come from the workflow app (reference_agent/workflow_app.py):
+// a `Workflow` whose `classify` function node routes to the `analyst` agent
+// (an MCP tool and a function tool), then `fact_checker`, a `RemoteA2aAgent`
+// whose served agent's spans join the trace through the adapter's
+// traceparent helpers, then `reporter`.
+
+fn adk2_native() -> RunGraph {
+    graph(include_bytes!("fixtures/adk2_workflow_native.pb"))
+}
+
+fn adk2_openinference() -> RunGraph {
+    graph(include_bytes!("fixtures/adk2_workflow_openinference.pb"))
+}
+
+#[test]
+fn adk2_workflow_step_tree_in_both_sources() {
+    use StepKind::*;
+    let body = vec![
+        (Node, None, None),
+        (Agent, Some("analyst"), None),
+        (Llm, Some("analyst"), Some("scripted-analyst")),
+        (Tool, Some("analyst"), Some("find_passage")),
+        (Llm, Some("analyst"), Some("scripted-analyst")),
+        (Tool, Some("analyst"), Some("arithmetic")),
+        (Llm, Some("analyst"), Some("scripted-analyst")),
+        (Agent, Some("fact_checker"), None),
+        // The served agent's run, inside the caller's trace.
+        (Workflow, Some("fact_checker"), None),
+        (Agent, Some("checker"), None),
+        (Llm, Some("checker"), Some("scripted-checker")),
+        (Agent, Some("reporter"), None),
+        (Llm, Some("reporter"), Some("scripted-reporter")),
+    ];
+    let strip = |g: &RunGraph, skip: usize| -> Vec<(StepKind, Option<String>, Option<String>)> {
+        shape(g)
+            .into_iter()
+            .skip(skip)
+            .map(|(_, k, a, m)| (k, a.map(str::to_string), m.map(str::to_string)))
+            .collect()
+    };
+    let want: Vec<_> =
+        body.iter().map(|(k, a, m)| (*k, a.map(str::to_string), m.map(str::to_string))).collect();
+    // Native: `invoke_workflow research_workflow` is the root.
+    let n = adk2_native();
+    assert_eq!(n.steps[0].name, "invoke_workflow research_workflow");
+    assert_eq!(strip(&n, 1), want);
+    // OpenInference: its runner span wraps ADK's own workflow span.
+    let o = adk2_openinference();
+    assert_eq!((o.steps[0].kind, o.steps[1].kind), (Workflow, Workflow));
+    assert_eq!(o.steps[1].name, "invoke_workflow research_workflow");
+    assert_eq!(strip(&o, 2), want);
+}
+
+#[test]
+fn adk2_function_nodes_are_node_steps_with_code_locations() {
+    for g in [adk2_native(), adk2_openinference()] {
+        let classify = g.steps.iter().find(|s| s.name == "invoke_node classify").unwrap();
+        assert_eq!(classify.kind, StepKind::Node);
+        let code = classify.code.as_ref().unwrap();
+        assert_eq!(
+            (code.file.as_str(), code.function.as_deref()),
+            ("reference_agent/workflow_app.py", Some("classify"))
+        );
+    }
+}
+
+#[test]
+fn adk2_remote_agent_runs_under_the_caller() {
+    for g in [adk2_native(), adk2_openinference()] {
+        let remote = g
+            .steps
+            .iter()
+            .find(|s| s.kind == StepKind::Agent && s.agent.as_deref() == Some("fact_checker"))
+            .unwrap();
+        let served: Vec<_> = g.children(&remote.id).iter().map(|s| (s.kind, s.name.clone())).collect();
+        assert_eq!(served.len(), 1);
+        assert_eq!(served[0].0, StepKind::Workflow);
+        assert!(served[0].1.contains("checker"), "{served:?}");
+        assert_eq!(g.edges_of(EdgeKind::ParentOf).count(), g.steps.len() - 1, "one tree");
+    }
+}
+
+#[test]
+fn adk2_mcp_tool_steps_keep_their_tool_type_and_io() {
+    let g = adk2_native();
+    let t = g.steps.iter().find(|s| s.tool_name.as_deref() == Some("find_passage")).unwrap();
+    assert_eq!(t.attributes["gen_ai.tool.type"], "McpTool");
+    assert_eq!(t.tool_call_id.as_deref(), Some("call_find_passage_0"));
+    assert_eq!(t.input.as_deref(), Some(r#"{"query": "revenue"}"#));
+    assert!(t.output.as_deref().unwrap().contains("4,200,000 USD"));
+    for g in [adk2_native(), adk2_openinference()] {
+        assert_eq!(g.run.input.as_deref(), Some("What is 17% of the 2025 revenue?"));
+        assert!(g.run.final_output.as_deref().unwrap().starts_with("The answer is 714000.0 USD"));
+    }
+}

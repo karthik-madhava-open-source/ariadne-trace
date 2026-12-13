@@ -103,10 +103,17 @@ fn add_tool(b: &mut Builder, name: &str, file: &str, start: u32, end: u32, fn_id
     b.edge(EdgeKind::DefinedIn, &id, fn_id, CONF_RESOLVED);
 }
 
+/// Name of a decorator written as a bare name, `@tool` or `@tool("x")`.
+/// Attribute decorators such as an MCP server's `@server.tool()` are not
+/// LangChain tools.
 fn decorator_name(d: &Value) -> Option<&str> {
     match d {
-        Value::Call(callee, _) => callee.last_name(),
-        other => other.last_name(),
+        Value::Call(callee, _) => match callee.as_ref() {
+            Value::Name(n) => Some(n),
+            _ => None,
+        },
+        Value::Name(n) => Some(n),
+        _ => None,
     }
 }
 

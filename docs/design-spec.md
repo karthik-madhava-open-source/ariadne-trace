@@ -38,6 +38,21 @@ The telemetry layer is largely solved and standardising; causal attribution and 
 
 The OTel conventions are still in Development, so attribute names may change; the ingest layer normalises both schemas into one internal model.
 
+## Prior art
+
+Every technique Ariadne uses has a published precedent; what is new is putting them together on stock telemetry, linked to source code, and verified by intervention. The table names the closest work for each part and what Ariadne adds to it. Blame and replay are not built yet, so the "adds" column describes the design, not measured results.
+
+| Work | What it does | What Ariadne adds |
+| --- | --- | --- |
+| [FAMAS](https://arxiv.org/html/2509.13782v1) (Sep 2025) | Spectrum-based blame: reruns a task k times and scores agent-action-state triples with a suspiciousness formula; 29.4% step accuracy on Who&When | Uses spectrum as one of three signals, not the verdict: it shortlists suspects that the judge cross-checks and replay confirms. Steps are matched across runs by a signature tied to the static node, so a suspicious step points to a file and line |
+| [AgenTracer](https://arxiv.org/abs/2509.03312) (Sep 2025, ICLR 2026) | Builds failure labels with counterfactual replay and fault injection, then trains an 8B tracer that beats frontier judges by up to 18% | Runs counterfactual replay at evaluation time on the user's own agent, not only offline to make training labels, and on real tools through the per-tool side-effect policy. Judges are model-agnostic plugins, so a trained tracer such as AgenTracer's is a candidate judge rather than a competitor |
+| [DoVer](https://arxiv.org/html/2512.06749v2) (Microsoft, Dec 2025) | Forms a failure hypothesis, edits an orchestrator message, replays 3 times and labels the hypothesis validated or refuted | Replaces the 2-of-3 rule with a statistical flip test (8 baseline and 8 perturbed reruns, Fisher's exact test, effect size and interval), perturbs any step type (tool, model, handoff, memory), and replays outside a benchmark through cassettes and the capture gateway |
+| [Causal Agent Replay](https://arxiv.org/pdf/2606.08275) (Jun 2026) | Treats a run as a structural causal model: resamples step k, reruns K times, reports Wilson and bootstrap intervals and Shapley credit | Applies the same intervention idea to production agents: OTel and OpenInference ingest instead of a custom harness, a sandbox with per-tool side-effect policy, judge and spectrum signals to choose which steps to replay, and verdicts linked to code |
+| [BLADE](https://arxiv.org/pdf/2610.18780) (Oct 2026) | Reconstructs dependencies backwards from the failure and has an LLM audit each handoff (misinterpretation, unverified adoption, propagation); 57.6% step accuracy across 1,228 runs | Builds the backward path from explicit IDs and text overlap recorded by adapters, so it works on stock telemetry, then confirms suspects by replay rather than by an LLM audit alone, and points each suspect at source code |
+| [AgentFlow](https://arxiv.org/pdf/2607.01640) (Jul 2026) | Static Agent Dependency Graph for OpenAI Agents SDK, LangGraph, CrewAI, LlamaIndex and Semantic Kernel (143 constructs); no runtime traces | Overlays runtime spans on the static graph, so it shows hot paths, untested paths and runtime-only nodes, and uses the merged graph for blame. AgentFlow covers more frameworks today; Ariadne's recognisers cover LangGraph and Google ADK |
+
+The benchmarks Ariadne reports on ([Who&When](https://arxiv.org/abs/2505.00212), [TraceElephant](https://arxiv.org/html/2604.22708), [MP-Bench](https://arxiv.org/html/2603.25001v1)) are listed under [Landscape](#landscape) and [Validating the engine itself](#evaluation-and-scoring-engine). [EMFA](https://arxiv.org/pdf/2610.11600) (backward information graph with LLM-annotated propagation, 50% step accuracy) and [ReplayRCA](https://arxiv.org/pdf/2610.41025) (placebo-controlled replay) are close relatives of BLADE and Causal Agent Replay respectively.
+
 ## Architecture
 
 Two evidence streams, source code and runtime spans, feed one graph builder; every analysis reads the same graph store.
@@ -48,7 +63,7 @@ The suite runner drives the agent; the blame engine can rerun it with one step c
 
 ## Forward flow graph
 
-The forward graph is the static code map with runtime traces laid over it: static analysis says what *can* happen, traces say what *did* happen, and the overlay shows both on one picture.
+The forward graph is the static code map with runtime traces laid over it: static analysis says what *can* happen, traces say what *did* happen, and the overlay shows both on one picture. The static half is close to [AgentFlow](https://arxiv.org/pdf/2607.01640)'s Agent Dependency Graph; the runtime overlay is what Ariadne adds.
 
 **Static pass (no execution)**
 
@@ -74,13 +89,13 @@ The forward graph is the static code map with runtime traces laid over it: stati
 
 Given one output, the reverse trace returns the subgraph of every step that influenced it, ranks the steps most likely to have caused a bad result, and scores each step on the path.
 
-**1. Causal path.** Start at the output node and walk backwards along *data-flow* edges, not just the span tree. A data-flow edge exists when a step's input contains content produced by an earlier step: a tool result quoted in a prompt, a message passed in a handoff, a memory read of an earlier write. Detection runs in a fixed order: explicit IDs (tool-call, message and handoff IDs); then exact or n-gram (MinHash) text overlap; embedding similarity last, only as a flagged low-confidence edge that blame ignores unless confirmed. Instrumentors do not emit LangGraph state or memory reads and writes, so adapters derive those edges from checkpointer diffs and callbacks. Edge precision is measured against hand-labelled runs. Steps that ran but fed nothing into the output are pruned, which removes swarm chatter that never reached the output.
+**1. Causal path.** Start at the output node and walk backwards along *data-flow* edges, not just the span tree. A data-flow edge exists when a step's input contains content produced by an earlier step: a tool result quoted in a prompt, a message passed in a handoff, a memory read of an earlier write. Detection runs in a fixed order: explicit IDs (tool-call, message and handoff IDs); then exact or n-gram (MinHash) text overlap; embedding similarity last, only as a flagged low-confidence edge that blame ignores unless confirmed. Instrumentors do not emit LangGraph state or memory reads and writes, so adapters derive those edges from checkpointer diffs and callbacks. Edge precision is measured against hand-labelled runs. Steps that ran but fed nothing into the output are pruned, which removes swarm chatter that never reached the output. [BLADE](https://arxiv.org/pdf/2610.18780) and [EMFA](https://arxiv.org/pdf/2610.11600) also walk dependencies backwards from the failure.
 
 **2. Blame / root cause.** Three signals combine into a ranked list of suspect steps:
 
-- *Judge*: an LLM judge reads the causal path in order and names the first step where the trajectory went wrong (step-by-step and all-at-once modes, as in the Who&When baselines).
-- *Spectrum*: across many runs of the same task, steps that appear more often in failing runs than passing runs score higher (spectrum-based fault localisation). Steps are matched across runs by a canonical signature: agent, step kind, tool or static node, and occurrence index within the agent's turn.
-- *Counterfactual replay*: for top suspects, replace the step's output with a corrected or alternative one, replay downstream, and test whether the final output flips (see Record and replay harness). This is the strongest evidence and the most expensive, so it runs only on the top 3.
+- *Judge*: an LLM judge reads the causal path in order and names the first step where the trajectory went wrong (step-by-step and all-at-once modes, as in the Who&When baselines). [AgenTracer](https://arxiv.org/abs/2509.03312) shows that a small trained tracer can beat prompted frontier judges.
+- *Spectrum*: across many runs of the same task, steps that appear more often in failing runs than passing runs score higher (spectrum-based fault localisation, as in [FAMAS](https://arxiv.org/html/2509.13782v1)). Steps are matched across runs by a canonical signature: agent, step kind, tool or static node, and occurrence index within the agent's turn.
+- *Counterfactual replay*: for top suspects, replace the step's output with a corrected or alternative one, replay downstream, and test whether the final output flips (see Record and replay harness). This is the strongest evidence and the most expensive, so it runs only on the top 3. [DoVer](https://arxiv.org/html/2512.06749v2) and [Causal Agent Replay](https://arxiv.org/pdf/2606.08275) use the same intervention idea; see [Prior art](#prior-art).
 
 The result is a ranked set with confidence, not a single verdict, because one failure can have several valid causes.
 
@@ -114,12 +129,28 @@ Resume point: LangGraph resumes from its checkpoint at step k. The other framewo
 1. Corrected output: a judge model rewrites the step's output to remove the suspected error.
 2. Reference output: taken from the suite's golden trajectory when one exists.
 3. Ablation: the step's contribution is removed (for example an empty tool result) to test whether it was needed at all.
+4. Resample: the step is re-drawn from the same model with its recorded input and sampling settings and a fresh seed, once per rerun, as in [Causal Agent Replay](https://arxiv.org/pdf/2606.08275). It asks whether *this particular* output caused the failure or any output the step could have produced would have. For tool steps, resample means a live call when the tool policy allows it; side-effecting tools have no resample arm.
 
-**Flip test.** The unchanged replay and the perturbed replay each run M times (default 8). A step is credited as a cause only when pass rates differ significantly (Fisher's exact test, p < 0.05). Effect size and a confidence interval are reported, and each suite run has a replay cost cap.
+**Restoration check.** Before any flip is trusted, each replay at step k is first run once with step k's *recorded* output injected and every later call served from the cassette, so no model spend. It must rebuild every recorded request exactly (canonical request hash, same call order) and end with the recorded final output. If it diverges, the harness, not the agent, changed the run: the first divergent call and a field diff are logged, the step is marked `not_restorable`, and blame for it falls back to judge and spectrum. A restoration failure is also a harness bug report, so the rate is tracked per framework adapter.
+
+**Placebo arm.** The control for the flip test is a placebo replay: step k's recorded output is injected through the same resume and injection path as the perturbation, and everything after k runs live, M times. Comparing against the placebo, not against a replay from the start, cancels any effect of the replay mechanism itself (checkpoint resume, re-serialised state, a cold prompt cache), as in [ReplayRCA](https://arxiv.org/pdf/2610.41025). The placebo pass rate also tests whether the failure reproduces at all: the recorded run failed, so if the placebo passes in more than a set share of reruns (default 25%), the failure is flaky from step k on and the step is marked `not_reproducible` rather than credited or cleared.
+
+**Flip test.** Each perturbation arm and the placebo arm run M times (default 8). A step is credited as a cause only when restoration passed, the failure reproduces under the placebo, and the perturbed pass rate exceeds the placebo pass rate significantly (one-sided Fisher's exact test, p < 0.05, Holm-corrected across the suspects and arms of one failed run). This is a stricter bar than [DoVer](https://arxiv.org/html/2512.06749v2)'s 2-of-3 replays and in line with [Causal Agent Replay](https://arxiv.org/pdf/2606.08275)'s repeated resampling. The effect is the pass-rate difference, perturbed minus placebo, reported with a Newcombe (Wilson-based) 95% interval. Each suite run has a replay cost cap.
+
+Reading the corrected and resample arms together separates two kinds of fault:
+
+| Corrected flips | Resample flips | Verdict | Meaning |
+| --- | --- | --- | --- |
+| Yes | No | `cause` | Systematic fault at step k: the prompt, tool, code or input leads the step to fail most times it runs |
+| Yes | Yes | `cause_stochastic` | Unlucky draw: the step usually gets it right; retries, voting or a lower temperature would help |
+| No | Yes | `cause_stochastic` | Same, and the judge's correction missed the real fault; the resample is the evidence |
+| No | No | `not_cause` | Changing step k does not rescue the run |
+
+Other verdicts: `not_restorable` (restoration failed), `not_reproducible` (placebo passes too often), and `inconclusive` (budget hit before M reruns per arm). Every verdict stores the arms' pass counts, the p-values and the restoration diff, so a reader can check the call.
 
 **External agents.** A black-box agent cannot be paused mid-run. Replay works only if its calls go through the capture gateway and it can be restarted on the same task; the gateway then serves the cassette up to step k and injects the perturbation. Otherwise replay is off and blame uses judge and spectrum only.
 
-**Known limits.** Hidden non-determinism (clock, randomness), live external state, and cassette misses once a perturbed request differs. Every miss is logged and lowers that replay's confidence.
+**Known limits.** Hidden non-determinism (clock, randomness) and live external state; the restoration check catches the first before any live rerun, the placebo arm absorbs what is left. Cassette misses once a perturbed request differs are logged and lower that replay's confidence.
 
 ## Framework adapters
 
@@ -251,7 +282,7 @@ Replay dominates cost, so it runs only on selected failures under a hard budget.
 
 - **Judge:** rule and reference evaluators run first and are free. The judge scores only the causal path of failed runs plus a sample of passing runs. Results are cached by step hash and evaluator version.
 - **Embeddings:** only for steps that ID and text-overlap matching could not link.
-- **Replay:** per failed run selected, one shared baseline (8 reruns) plus 8 reruns for each of the top 3 suspects = 32 reruns, corrected-output perturbation only. Reference and ablation perturbations are opt-in.
+- **Replay:** per failed run selected, for each of the top 3 suspects: one restoration replay served from the cassette (no model spend), then placebo, corrected and resample arms of 8 reruns each = 72 live reruns at most. An arm stops early once the result is settled, for example when the placebo passes in 3 of its first 4 reruns. Reference and ablation perturbations are opt-in; turning off resample brings the cap to 48.
 - **Budget:** each suite run has a spend cap with a hard stop, and the UI shows spend by component.
 
 ## Evaluation and scoring engine
@@ -295,6 +326,7 @@ Evaluators are plugins with one interface: take a `Step` or `Run` plus its causa
 | ADR-6 | Postgres + pgvector for the graph at start | Neo4j; Kùzu; Spanner Graph | One store that runs as Cloud SQL or self-managed Postgres; recursive CTEs handle paths of agent-run size | Revisit if reverse-trace query time grows too large |
 | ADR-7 | Data-flow edges and span-to-code links use explicit IDs first, then text overlap; embeddings only as flagged low-confidence edges | Embedding similarity as the primary method | Boilerplate and paraphrase make embeddings link unrelated steps | Some real edges are missed when agents paraphrase; tracked as edge recall |
 | ADR-8 | The capture gateway doubles as the record/replay proxy | A separate replay service; framework-only replay | One component sees every call, for internal and external agents alike | The gateway is on the critical path; needs the threat model and high availability |
+| ADR-9 | The flip test compares each perturbation to a placebo replay at the same step, after an exact restoration check | Compare to an unchanged replay from the start; trust any replay that runs | Separates the effect of the perturbation from the effect of the replay mechanism, and rejects runs the harness cannot reproduce | Up to 72 live reruns per failed run instead of 32 (48 without resample); a restoration failure blocks replay blame for that step |
 
 ## Risks and open questions
 

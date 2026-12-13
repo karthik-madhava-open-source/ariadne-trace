@@ -85,6 +85,7 @@ Prints the run graph of every trace in an OTLP export file, without a collector.
 | Script | What it does |
 | --- | --- |
 | `scripts/e2e.sh` | Builds and starts the collector, runs the reference agent against it, checks the run graph, then builds the forward graph and checks precision and recall. See [development](development.md#end-to-end-test). |
+| `scripts/e2e-adk.sh` | The same for Google ADK: the reference agent in both span sources, then the ADK 2 workflow app (Workflow, MCP toolset, A2A agent). See [google-adk.md](google-adk.md). |
 | `scripts/scip-index.sh <src> [out.scip]` | Runs scip-python over a Python source tree (inside its `uv` environment when it has a `pyproject.toml`) and prints the output path. Needs Node.js. Default output `<src>/index.scip`. |
 
 ## Python adapter API
@@ -98,6 +99,20 @@ Package `ariadne-trace-langgraph`, module `ariadne_trace_langgraph` (source in `
 | `code_location` | decorator | Stamps the current span with the function's `code.file.path` (relative to the working directory), `code.function.name` and `code.line.number` each time it runs. For node functions and tool functions (under `@tool`), sync or async. |
 | `DEFAULT_ENDPOINT` | `"http://127.0.0.1:4318/v1/traces"` | |
 
+### Google ADK
+
+Package `ariadne-trace-adk`, module `ariadne_trace_adk` (source in `adapters/adk/src`; guide in [google-adk.md](google-adk.md)).
+
+| Name | Signature | What it does |
+| --- | --- | --- |
+| `instrument` | `instrument(service_name, endpoint=None, agent_version=None, exporter=None, batch=True, mode="openinference", capture_content=True, a2a=True) -> TracerProvider` | As above, with `ariadne.framework=google-adk`. `mode="openinference"` installs the OpenInference Google ADK instrumentor; `mode="native"` exports ADK's own GenAI spans, turns on their content capture (`capture_content`) and installs the provider globally. `a2a=True` also calls `instrument_a2a()`. The A2A SDK's internal spans are not exported. |
+| `uninstrument` | `uninstrument() -> None` | Removes the instrumentation, including the A2A patches. |
+| `code_location` | decorator | As above, for ADK function tools and workflow function nodes. Optional: ADK steps also match by registered name. |
+| `instrument_a2a` | `instrument_a2a() -> bool` | Carries the trace across ADK A2A calls in this process: every `RemoteA2aAgent` sends `traceparent`, and ADK's A2A executor (behind `to_a2a`) continues it. Run it in caller and server. Idempotent; returns `False` if `google-adk[a2a]` is not installed. |
+| `uninstrument_a2a` | `uninstrument_a2a() -> None` | Undoes `instrument_a2a()`. |
+| `traced_httpx_client` | `traced_httpx_client(**httpx_kwargs) -> httpx.AsyncClient` | An `httpx.AsyncClient` that sends the W3C `traceparent` header, for A2A clients that are not ADK's. |
+| `trace_context_middleware` | `trace_context_middleware(asgi_app) -> asgi_app` | ASGI wrapper that continues the caller's trace from `traceparent`, for A2A servers that are not ADK's. |
+
 ## Span attributes Ariadne reads
 
 Besides the OTel GenAI (`gen_ai.*`) and OpenInference (`openinference.span.kind`, `llm.*`, `tool.*`, `input.value`, `output.value`, ...) conventions, ingest reads:
@@ -106,7 +121,7 @@ Besides the OTel GenAI (`gen_ai.*`) and OpenInference (`openinference.span.kind`
 | --- | --- | --- |
 | `service.name`, `service.version` | resource | The run's `service`; `service.version` is the fallback for the agent version |
 | `ariadne.agent.version` | resource | The run's `agent_version` |
-| `ariadne.framework` | resource | The agent framework (`langgraph` from the adapter) |
+| `ariadne.framework` | resource | The agent framework (`langgraph` or `google-adk` from the adapters) |
 | `ariadne.task.id` | root span or resource | The run's `task_id` |
 | `ariadne.run.outcome` | root span or resource | `pass` or `fail`; anything else is `unknown` |
 | `code.file.path`, `code.function.name`, `code.line.number` | step span | The step's `code` location, used by the forward graph's code-location matching |
