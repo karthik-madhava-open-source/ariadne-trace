@@ -6,7 +6,7 @@ Ariadne Trace has no releases yet. Security fixes go to `main`.
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem. Report it privately through GitHub instead: on the repository's **Security** tab, choose **Report a vulnerability** ([direct link](https://github.com/karthikmadhava/ariadne-trace/security/advisories/new)).
+Please do not open a public issue for a security problem. Report it privately through GitHub instead: on the repository's **Security** tab, choose **Report a vulnerability** ([direct link](https://github.com/karthik-madhava-open-source/ariadne-trace/security/advisories/new)).
 
 Include what you found, how to reproduce it, and the impact you expect. You should get a first reply within 7 days. Once a fix is ready, the advisory is published with credit to you, unless you ask not to be named.
 
