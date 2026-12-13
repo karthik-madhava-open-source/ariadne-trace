@@ -1,0 +1,24 @@
+[package]
+name = "ariadne-trace-collector"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ariadne-trace-ingest = { version = "0.1.0", path = "../ariadne-trace-ingest" }
+ariadne-trace-model = { version = "0.1.0", path = "../ariadne-trace-model" }
+anyhow = "1.0.105"
+axum = "0.8.9"
+flate2 = "1.1.11"
+opentelemetry-proto = { version = "0.33.1", default-features = false, features = ["gen-tonic-messages", "trace", "with-serde"] }
+prost = "0.14.6"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.1", features = ["full"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+http-body-util = "0.1.5"
+tower = { version = "0.5.3", features = ["util"] }
