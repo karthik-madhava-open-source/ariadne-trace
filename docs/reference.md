@@ -19,6 +19,15 @@ Command-line tools, HTTP routes, environment variables and span attributes, as t
 | `ARIADNE_COLLECTOR_ENDPOINT` | `ariadne_trace_langgraph.instrument()` | `http://127.0.0.1:4318/v1/traces` | Full URL spans are exported to, including `/v1/traces`. An `endpoint=` argument to `instrument()` wins over it. |
 | `ARIADNE_AGENT_VERSION` | `ariadne_trace_langgraph.instrument()` | unset | Agent version recorded on every span as the `ariadne.agent.version` resource attribute (use the agent's git SHA). An `agent_version=` argument wins over it. |
 | `OTEL_RESOURCE_ATTRIBUTES` | OpenTelemetry SDK, through `instrument()` | unset | Standard OTel variable. Use it to set `ariadne.task.id` and `ariadne.run.outcome` (see [span attributes](#span-attributes-ariadne-reads)). |
+| `ANTHROPIC_API_KEY` | `ariadne-trace-blame --judge anthropic` | unset | Claude API key for the blame judge. |
+| `ARIADNE_JUDGE_MODEL` | `ariadne-trace-blame` | `claude-opus-5-5` (anthropic) | Judge model. Required for `openai` and `agentracer`. |
+| `ARIADNE_JUDGE_EFFORT` | `ariadne-trace-blame --judge anthropic` | `medium` | Claude effort level for the judge. |
+| `ARIADNE_JUDGE_BASE_URL` | `ariadne-trace-blame` | `https://api.anthropic.com` (anthropic) | API base URL. Required for `openai` and `agentracer`, for example `http://127.0.0.1:8000/v1` for vLLM. |
+| `ARIADNE_JUDGE_API_KEY` | `ariadne-trace-blame --judge openai\|agentracer` | unset | Bearer token for an OpenAI-compatible endpoint. |
+| `ARIADNE_JUDGE_FORMAT` | `ariadne-trace-blame --judge openai` | `json` | `json` (schema-constrained JSON) or `answer-tag` (AgenTracer's `<answer>agent \| step</answer>`). |
+| `ARIADNE_BENCH_DIR` | `scripts/bench-blame.sh` | `.bench` | Where datasets, judge caches and results go. |
+| `ARIADNE_BENCH_MAX_CALLS` | `scripts/bench-blame.sh` | `2000` | Hard cap on paid judge calls per run. |
+| `ARIADNE_FAULT` | reference agent | unset | Injects a fault for blame tests: `wrong_doc`, `bad_percent` or `early_stop`. |
 | `ARIADNE_E2E_PORT` | `scripts/e2e.sh` | `4399` | Port of the collector the end-to-end script starts. |
 | `SCIP_PYTHON_VERSION` | `scripts/scip-index.sh` | `0.6.8` | Version of `@sourcegraph/scip-python` run through `npx`. |
 | `TMPDIR` | `scripts/e2e.sh` | `/tmp` | Where the end-to-end script writes its run graph, SCIP index and forward graph. |
@@ -72,6 +81,36 @@ ariadne-trace-static <source root> [--scip index.scip]
 
 Prints the static code map: `root`, `nodes`, `edges`, and `scip` (whether an index was used).
 
+### `ariadne-trace-blame`
+
+```
+ariadne-trace-blame runs --run <file>... [--expect TEXT] [--spectrum output|coverage|off] [judge options] [--top-k N]
+ariadne-trace-blame bench --data <dir> [judge options] [--reference on|off] [--step-base auto|0|1]
+    [--system NAME] [--every K] [--limit N] [--out predictions.jsonl] [--max-chars N]
+ariadne-trace-blame table --result NAME=report.json [--result ...]
+```
+
+`runs` blames the failing runs of a suite and prints one JSON report per run (causal path, scores, ranked suspects). `bench` scores blame on a Who&When or TraceElephant directory and prints agent, step and top-3 step accuracy. `table` turns `bench` reports into a markdown table.
+
+| Flag | Meaning |
+| --- | --- |
+| `--run <file>` | Repeatable. OTLP exports or run graphs, as for `ariadne-trace-forward`. |
+| `--expect TEXT` | A run passes when its final output contains TEXT. Used by the spectrum. |
+| `--spectrum` | Spectrum key: `output` (default), `coverage`, or `off`. |
+| `--judge` | `none` (default), `count` (free dry run that totals prompt sizes), `anthropic`, `openai`, or `agentracer`. |
+| `--mode` | `all-at-once` (default) or `step-by-step`. |
+| `--audit on\|off` | Add the LLM handoff audit (default off). Not with `agentracer`. |
+| `--cache <file>` | JSONL cache of judge replies; a rerun does not pay twice. |
+| `--max-calls N` | Hard cap on paid judge calls (default 50). |
+| `--max-usd X` | Stop once a Claude judge's reported usage reaches X dollars. |
+| `--reference on\|off` | `bench`: show the judge the correct answer or test outcome (default on). |
+| `--step-base` | `bench`: whether labelled steps count from 0 or 1 (default `auto`). |
+| `--system`, `--every`, `--limit` | `bench`: keep one system, every K-th case, or the first N cases. |
+| `--out <file>` | `bench`: predictions in TraceElephant's `evaluate.py` format. |
+| `--max-chars N` | Characters kept per step field in judge prompts (default 4000). |
+
+See [reverse trace and blame](reverse-trace.md) and [benchmarks](benchmarks.md).
+
 ### `dump` example (`ariadne-trace-ingest`)
 
 ```
@@ -85,6 +124,7 @@ Prints the run graph of every trace in an OTLP export file, without a collector.
 | Script | What it does |
 | --- | --- |
 | `scripts/e2e.sh` | Builds and starts the collector, runs the reference agent against it, checks the run graph, then builds the forward graph and checks precision and recall. See [development](development.md#end-to-end-test). |
+| `scripts/bench-blame.sh fetch\|run\|table` | Downloads Who&When and TraceElephant, runs one blame benchmark configuration, or prints all results as a table. See [benchmarks](benchmarks.md#running-the-benchmarks). |
 | `scripts/scip-index.sh <src> [out.scip]` | Runs scip-python over a Python source tree (inside its `uv` environment when it has a `pyproject.toml`) and prints the output path. Needs Node.js. Default output `<src>/index.scip`. |
 
 ## Python adapter API

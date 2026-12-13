@@ -65,6 +65,7 @@ pub fn score(preds: &[Prediction]) -> BenchReport {
     BenchReport { overall: acc(&all), per_system: by.into_iter().map(|(k, v)| (k, acc(&v))).collect() }
 }
 
+use crate::audit::AuditConfig;
 use crate::judge::{Judge, JudgeMode};
 use crate::render::RenderConfig;
 use crate::traceelephant::Case;
@@ -77,10 +78,12 @@ pub fn predict(
     case: &Case,
     base: i64,
     judge: Option<(&dyn Judge, JudgeMode)>,
+    audit: Option<(&dyn Judge, AuditConfig)>,
     render: RenderConfig,
 ) -> Result<(Prediction, BlameReport), BlameError> {
     let cfg = BlameConfig {
         judge,
+        audit,
         render,
         task: case.task.clone(),
         top_k: 0,
@@ -115,6 +118,19 @@ pub fn predict(
         },
         rep,
     ))
+}
+
+/// A case the judge could not answer (a refusal or an unreadable reply):
+/// scored as a miss rather than dropped, so accuracy is over every case.
+pub fn miss(case: &Case) -> Prediction {
+    Prediction {
+        task_id: case.task_id.clone(),
+        system: case.system.clone(),
+        label_agent: case.mistake_agent.clone(),
+        label_step: case.mistake_step,
+        predicted_agent: String::new(),
+        predicted_steps: Vec::new(),
+    }
 }
 
 /// One line of the TraceElephant evaluation script's prediction file

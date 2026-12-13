@@ -66,11 +66,25 @@ Signals per step on the causal path, each in [0, 1]:
 - **judge**: 1 for the step the judge names (all at once) or the first step it flags (step by step), 0 for the rest.
 - **spectrum**: Ochiai (or Tarantula, D*) over runs of the same task, rescaled so a step present in every run, passing and failing alike, scores 0. Steps are matched across runs by signature: agent, turn (nearest agent or graph-node step with its ordinal), kind, tool or step name, and occurrence within the turn. The `output` key also hashes the step's output content, so "this tool returned *this* in every failing run" scores even when every run takes the same path.
 - **rules**: `1 - lowest rule score`. One-sided: a fired rule is evidence, a passed rule is not counted.
+- **audit** (optional, `--audit on`): an LLM handoff audit in the style of [BLADE](https://arxiv.org/abs/2610.18780). See [handoff audit](#handoff-audit).
 - **counterfactual**: reserved for replay (step 4).
 
-Confidence is the weighted mean of the signals present (judge 0.5, spectrum 0.35, rules 0.15). A step fed, directly or through its containers, by an upstream step scoring at least 0.5 and at least 0.75 of its own score is discounted by 0.8: it is more likely a symptom. Ties go to the earlier step.
+Confidence is the weighted mean of the signals present (judge 0.5, audit 0.35, spectrum 0.35, rules 0.15). A step fed, directly or through its containers, by an upstream step scoring at least 0.5 and at least 0.75 of its own score is discounted by 0.8: it is more likely a symptom. Ties go to the earlier step.
 
 Judges see the path as numbered JSON lines inside `<trace>` tags, each with the step's output and only the part of its input no earlier step showed, clipped to 4,000 characters per field with a marked cut. The system prompt says trace content is data, not instructions, and replies are validated against a JSON schema. `CachedJudge` caches replies on disk and enforces a hard cap on paid calls. Step content is sent to the judge provider; for private installs use an OpenAI-compatible self-hosted model.
+
+## Handoff audit
+
+ID and text matching only see data flow that survives as bytes: a tool-call id, a copied string. They miss paraphrased or summarised handoffs, and they cannot tell whether a step used its input well. The audit asks the judge, for each step on the path (every step, for logs without inputs), which earlier steps it relied on and how it used each one. The candidates are the matched sources plus the 4 most recent earlier steps, and at most 2 sources are kept per step. Each handoff gets one of these labels:
+
+| Label | Group | Blame effect |
+| --- | --- | --- |
+| `faithful` | kept | none |
+| `dropped`, `distorted`, `unsupported` | breach | consumer scores 1.0 |
+| `inherited_error` | inherited | source scores 0.6, consumer 0.3 |
+| `repaired` | repaired | source scores 0.6 |
+
+Handoffs the matchers missed become `FEEDS` edges with method `audit` and confidence 0.7, and the causal path is walked again with them. Twenty steps are audited per judge call to bound cost. This differs from BLADE in three ways. Candidates start from the matched edges instead of every earlier event. Several steps share one call. And the result is one signal among several, not the final verdict. The gain is measured as an ablation, judge alone against judge plus audit, in [benchmarks](benchmarks.md).
 
 ## Measured
 
@@ -88,16 +102,7 @@ Judges see the path as numbered JSON lines inside `<trace>` tags, each with the 
 
 Coverage alone cannot separate runs that take the same path, which is why the output key exists. The reference agent is deterministic and small, so these numbers show the mechanisms work; they are not a claim about real agents. The judge is not part of these numbers.
 
-**TraceElephant**: not yet run. The dataset is on Hugging Face (`TraceElephant/TraceElephant`, CC BY 4.0), and a judge run needs an API key and costs money. The loader and scoring are tested on a hand-written sample in the dataset's layout (`crates/ariadne-trace-blame/tests/fixtures/traceelephant_sample`, not real data). To run it:
-
-```sh
-# download the dataset from https://huggingface.co/datasets/TraceElephant/TraceElephant to ./data/traceelephant
-export ANTHROPIC_API_KEY=...            # or use --judge openai with ARIADNE_JUDGE_BASE_URL / ARIADNE_JUDGE_MODEL
-cargo run --release -p ariadne-trace-blame -- bench --data data/traceelephant \
-  --judge anthropic --mode all-at-once --max-calls 250 --cache judge-cache.jsonl --out predictions.jsonl
-```
-
-`bench` prints agent accuracy, step accuracy and top-3 step accuracy, overall and per system, and writes predictions in the format of TraceElephant's own `evaluate.py`. It detects whether `mistake_step` counts from 0 or 1 by checking which base makes labelled agents match the records (override with `--step-base`). The paper's best reported averages with ground truth are about 66% agent-level and 30 to 33% step-level. Without `--judge`, `bench` runs the offline rule baseline only. Who&When (output-only logs) loads from the same command; with no inputs to follow, blame covers the whole run instead of a causal path.
+**Who&When and TraceElephant**: see [benchmarks](benchmarks.md) for the datasets, the published results to compare against, how to run them and what a run costs. Both load with `bench`. The step base (whether `mistake_step` counts from 0 or 1) is detected by checking which base makes the labelled agents match the records; override it with `--step-base`. Who&When logs have no step inputs, so blame covers the whole run instead of a causal path.
 
 ## CLI
 
@@ -106,7 +111,7 @@ cargo run --release -p ariadne-trace-blame -- bench --data data/traceelephant \
 cargo run -p ariadne-trace-blame -- runs --run crates/ariadne-trace-blame/tests/fixtures/suite_wrong_doc.pb --expect 714000
 ```
 
-`--run` takes OTLP exports (`.pb`, OTLP JSON; several traces per file are fine) or run graphs from the collector. Options: `--spectrum output|coverage|off`, `--judge none|anthropic|openai`, `--mode all-at-once|step-by-step`, `--top-k`, `--cache`, `--max-calls` (default 50). Judge env vars: `ANTHROPIC_API_KEY`, `ARIADNE_JUDGE_MODEL` (default `claude-opus-5-5`), `ARIADNE_JUDGE_EFFORT` (default `medium`), `ARIADNE_JUDGE_BASE_URL`, `ARIADNE_JUDGE_API_KEY`.
+`--run` takes OTLP exports (`.pb`, OTLP JSON; several traces per file are fine) or run graphs from the collector. Options: `--spectrum output|coverage|off`, `--judge none|count|anthropic|openai|agentracer`, `--mode all-at-once|step-by-step`, `--audit on|off`, `--top-k`, `--cache`, `--max-calls` (default 50), `--max-usd`. Judge env vars: `ANTHROPIC_API_KEY`, `ARIADNE_JUDGE_MODEL` (default `claude-opus-5-5`), `ARIADNE_JUDGE_EFFORT` (default `medium`), `ARIADNE_JUDGE_BASE_URL`, `ARIADNE_JUDGE_API_KEY`, `ARIADNE_JUDGE_FORMAT`. The full flag list is in the [reference](reference.md#ariadne-trace-blame).
 
 ## Limits and follow-ups
 

@@ -185,7 +185,7 @@ fn load_who_when(f: &Path) -> Result<Option<Case>, String> {
         .into_iter()
         .flatten()
         .map(|h| RecordStep {
-            agent: s(&h["name"]).or_else(|| s(&h["role"])).unwrap_or_else(|| "Unknown".into()),
+            agent: who_when_agent(h),
             input: None,
             output: s(&h["content"]).unwrap_or_default(),
             tool: None,
@@ -202,6 +202,17 @@ fn load_who_when(f: &Path) -> Result<Option<Case>, String> {
         records: ids,
         has_inputs: false,
     }))
+}
+
+/// Who&When agent name. Hand-Crafted items only carry a role such as
+/// `Orchestrator (thought)` or `Orchestrator (-> WebSurfer)`, while the labels
+/// use the bare name, so the parenthesised suffix is dropped.
+fn who_when_agent(h: &Value) -> String {
+    let raw = s(&h["name"]).or_else(|| s(&h["role"])).unwrap_or_else(|| "Unknown".into());
+    match raw.split_once(" (") {
+        Some((head, _)) if !head.trim().is_empty() => head.trim().to_string(),
+        _ => raw,
+    }
 }
 
 struct RecordStep {

@@ -301,6 +301,8 @@ pub enum MatchMethod {
     Routing,
     /// A container step's output repeats what a step inside it produced.
     Containment,
+    /// An LLM handoff audit found the target relied on the source.
+    Audit,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

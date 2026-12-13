@@ -26,7 +26,7 @@ Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph mode
 - [Getting started](docs/getting-started.md): build Ariadne Trace, run the collector, instrument a LangGraph agent and produce its forward flow graph.
 - [Reference](docs/reference.md): command-line tools, collector HTTP API, environment variables (`ARIADNE_*`) and span attributes.
 - [Development](docs/development.md): repository layout, tests, the end-to-end script and fixtures, for contributors.
-- [Forward flow graph](docs/forward-graph.md), [reverse trace and blame](docs/reverse-trace.md), [design spec](docs/design-spec.md) and [FAQ](docs/FAQ.md).
+- [Forward flow graph](docs/forward-graph.md), [reverse trace and blame](docs/reverse-trace.md), [blame benchmarks](docs/benchmarks.md), [design spec](docs/design-spec.md) and [FAQ](docs/FAQ.md).
 
 ## Layout
 

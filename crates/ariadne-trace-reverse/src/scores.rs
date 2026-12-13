@@ -161,7 +161,11 @@ fn percents(text: &str) -> Vec<f64> {
     let mut out = Vec::new();
     for (i, _) in text.match_indices('%') {
         let head = &text[..i];
-        let start = head.rfind(|c: char| !(c.is_ascii_digit() || c == '.')).map_or(0, |j| j + 1);
+        let start = head
+            .char_indices()
+            .rev()
+            .find(|(_, c)| !(c.is_ascii_digit() || *c == '.'))
+            .map_or(0, |(j, c)| j + c.len_utf8());
         if let Ok(v) = head[start..].parse::<f64>() {
             out.push(v);
         }
@@ -293,6 +297,12 @@ mod tests {
     use super::*;
     use crate::dataflow::tests::{graph, step};
     use crate::{infer_feeds, DataflowConfig};
+
+    #[test]
+    fn percents_handle_multibyte_text() {
+        assert_eq!(percents("a†12% and ¼5.5%"), vec![12.0, 5.5]);
+        assert_eq!(percents("†%"), Vec::<f64>::new());
+    }
 
     #[test]
     fn rules_flag_tool_errors_and_invented_numbers() {

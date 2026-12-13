@@ -9,6 +9,10 @@
 //! - `rules`: the free per-step rule evaluators from `ariadne-trace-reverse`
 //!   (tool errors, arguments that differ from the request, numbers not found
 //!   in the step's input), as `1 - lowest score`.
+//! - `audit` ([`audit`]): an LLM handoff audit labels how each step used its
+//!   sources (BLADE style); a breach points at the consumer, an inherited or
+//!   repaired error at the source. Handoffs it finds that the matchers missed
+//!   are added to the data flow before the causal path is walked.
 //! - `counterfactual`: reserved for replay (step 4 of the plan).
 //!
 //! [`blame`] combines the signals present into one confidence per step, a
@@ -21,6 +25,7 @@
 //! [`traceelephant`] loads the TraceElephant and Who&When benchmarks and
 //! [`bench`] scores verdicts against their labels.
 
+pub mod audit;
 pub mod bench;
 pub mod judge;
 pub mod render;
@@ -30,12 +35,14 @@ pub mod traceelephant;
 use std::collections::{BTreeMap, HashMap};
 
 use ariadne_trace_model::{Outcome, RunGraph, Score, ScoreTarget, Suspect, Verdict};
-use ariadne_trace_reverse::path::trace_run;
+use ariadne_trace_reverse::path::{causal_path, trace_run};
 use ariadne_trace_reverse::{
-    default_evaluators, score_steps, CausalPath, DataflowConfig, EvalContext, PathConfig, RunIndex,
+    dataflow::infer_feeds_indexed, default_evaluators, score_steps, CausalPath, DataflowConfig, EvalContext,
+    PathConfig, RunIndex,
 };
 use serde::Serialize;
 
+use audit::{audit, AuditConfig, AuditReport};
 use judge::{run_judge, Judge, JudgeError, JudgeFinding, JudgeMode, TaskContext};
 use render::{render, RenderConfig};
 use spectrum::Spectrum;
@@ -43,13 +50,14 @@ use spectrum::Spectrum;
 #[derive(Debug, Clone, Copy)]
 pub struct Weights {
     pub judge: f64,
+    pub audit: f64,
     pub spectrum: f64,
     pub rules: f64,
 }
 
 impl Default for Weights {
     fn default() -> Self {
-        Self { judge: 0.5, spectrum: 0.35, rules: 0.15 }
+        Self { judge: 0.5, audit: 0.35, spectrum: 0.35, rules: 0.15 }
     }
 }
 
@@ -58,6 +66,8 @@ pub struct BlameConfig<'a> {
     pub path: PathConfig,
     pub weights: Weights,
     pub judge: Option<(&'a dyn Judge, JudgeMode)>,
+    /// LLM handoff audit (may use the same judge).
+    pub audit: Option<(&'a dyn Judge, AuditConfig)>,
     pub render: RenderConfig,
     pub task: TaskContext,
     /// Suspects returned (0 = all steps on the path).
@@ -79,6 +89,7 @@ impl Default for BlameConfig<'_> {
             path: PathConfig::default(),
             weights: Weights::default(),
             judge: None,
+            audit: None,
             render: RenderConfig::default(),
             task: TaskContext::default(),
             top_k: 5,
@@ -97,6 +108,8 @@ pub struct BlameReport {
     pub scores: Vec<Score>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub judge: Option<JudgeFinding>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audit: Option<AuditReport>,
     /// Signals that ran.
     pub signals: Vec<String>,
 }
@@ -126,9 +139,28 @@ pub fn blame(
     spectrum: Option<&Spectrum>,
     cfg: &BlameConfig,
 ) -> Result<BlameReport, BlameError> {
-    let (feeds, path) = trace_run(run, &cfg.dataflow, cfg.path);
-    let mut path = path.ok_or(BlameError::NoSteps)?;
     let ix = RunIndex::new(run, cfg.dataflow.min_unit_len);
+    let mut feeds = infer_feeds_indexed(&ix, &cfg.dataflow);
+    let mut path = causal_path(&ix, &feeds, None, cfg.path).ok_or(BlameError::NoSteps)?;
+
+    // Handoff audit: label how each step on the path used its sources, and
+    // add the handoffs the matchers missed before walking the path again.
+    let mut audit_rep = None;
+    if let Some((judge, acfg)) = cfg.audit {
+        let mut order: Vec<&ariadne_trace_model::Step> =
+            run.steps.iter().filter(|s| !ix.is_container(&s.id)).collect();
+        order.sort_by_key(|s| (s.start_unix_nano, ix.pos[s.id.as_str()]));
+        let order: Vec<String> = order.into_iter().map(|s| s.id.clone()).collect();
+        let consumers = if cfg.whole_run { order.clone() } else { path.steps.clone() };
+        let acfg = AuditConfig { render: cfg.render, ..acfg };
+        let rep =
+            audit(judge, &cfg.task, run, &order, &consumers, &feeds, acfg).map_err(BlameError::Judge)?;
+        if !rep.added.is_empty() {
+            feeds.extend(rep.added.iter().cloned());
+            path = causal_path(&ix, &feeds, Some(&path.target), cfg.path).ok_or(BlameError::NoSteps)?;
+        }
+        audit_rep = Some(rep);
+    }
     if cfg.whole_run {
         path.steps = run.steps.iter().map(|s| s.id.clone()).filter(|id| !ix.is_container(id)).collect();
         path.pruned.clear();
@@ -180,6 +212,17 @@ pub fn blame(
         }
     }
 
+    // Audit.
+    if let Some(rep) = &audit_rep {
+        signals.push("audit".into());
+        let by_step = rep.signal();
+        for id in &path.steps {
+            let (v, why) = by_step.get(id).cloned().unwrap_or_default();
+            sig.entry(id).or_default().insert("audit".into(), v);
+            evidence.entry(id).or_default().extend(why);
+        }
+    }
+
     // Judge.
     let mut finding = None;
     if let Some((judge, mode)) = cfg.judge {
@@ -199,6 +242,7 @@ pub fn blame(
 
     let w = |name: &str| match name {
         "judge" => cfg.weights.judge,
+        "audit" => cfg.weights.audit,
         "spectrum" => cfg.weights.spectrum,
         "rules" => cfg.weights.rules,
         _ => 0.0,
@@ -291,6 +335,7 @@ pub fn blame(
         path,
         scores: all_scores,
         judge: finding,
+        audit: audit_rep,
         signals,
     })
 }

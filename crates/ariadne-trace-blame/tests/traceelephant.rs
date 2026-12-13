@@ -35,7 +35,7 @@ fn loads_layout_and_detects_step_base() {
 fn data_flow_reaches_the_wrong_search_result() {
     let cs = cases();
     let eiffel = cs.iter().find(|c| c.task_id == "task_eiffel").unwrap();
-    let (_, rep) = predict(eiffel, 1, None, RenderConfig::default()).unwrap();
+    let (_, rep) = predict(eiffel, 1, None, None, RenderConfig::default()).unwrap();
     assert_eq!(rep.path.target, "s0004");
     assert!(rep.path.steps.contains(&"s0002".to_string()), "{:?}", rep.path.steps);
 }
@@ -44,7 +44,7 @@ fn data_flow_reaches_the_wrong_search_result() {
 fn offline_rules_find_the_failed_tool_call() {
     let cs = cases();
     let fib = cs.iter().find(|c| c.task_id == "task_fib").unwrap();
-    let (p, _) = predict(fib, 1, None, RenderConfig::default()).unwrap();
+    let (p, _) = predict(fib, 1, None, None, RenderConfig::default()).unwrap();
     assert_eq!(p.predicted_agent, "Coder");
     assert_eq!(p.predicted_steps[0], 2);
 }
@@ -62,7 +62,9 @@ fn judge_pipeline_maps_back_to_benchmark_steps() {
     let cs = cases();
     let preds: Vec<_> = cs
         .iter()
-        .map(|c| predict(c, 1, Some((&judge, JudgeMode::AllAtOnce)), RenderConfig::default()).unwrap().0)
+        .map(|c| {
+            predict(c, 1, Some((&judge, JudgeMode::AllAtOnce)), None, RenderConfig::default()).unwrap().0
+        })
         .collect();
     let r = score(&preds);
     assert_eq!(r.overall.n, 2);
