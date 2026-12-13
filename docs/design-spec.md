@@ -114,12 +114,28 @@ Resume point: LangGraph resumes from its checkpoint at step k. The other framewo
 1. Corrected output: a judge model rewrites the step's output to remove the suspected error.
 2. Reference output: taken from the suite's golden trajectory when one exists.
 3. Ablation: the step's contribution is removed (for example an empty tool result) to test whether it was needed at all.
+4. Resample: the step is re-drawn from the same model with its recorded input and sampling settings and a fresh seed, once per rerun, as in [Causal Agent Replay](https://arxiv.org/pdf/2606.08275). It asks whether *this particular* output caused the failure or any output the step could have produced would have. For tool steps, resample means a live call when the tool policy allows it; side-effecting tools have no resample arm.
 
-**Flip test.** The unchanged replay and the perturbed replay each run M times (default 8). A step is credited as a cause only when pass rates differ significantly (Fisher's exact test, p < 0.05). Effect size and a confidence interval are reported, and each suite run has a replay cost cap.
+**Restoration check.** Before any flip is trusted, each replay at step k is first run once with step k's *recorded* output injected and every later call served from the cassette, so no model spend. It must rebuild every recorded request exactly (canonical request hash, same call order) and end with the recorded final output. If it diverges, the harness, not the agent, changed the run: the first divergent call and a field diff are logged, the step is marked `not_restorable`, and blame for it falls back to judge and spectrum. A restoration failure is also a harness bug report, so the rate is tracked per framework adapter.
+
+**Placebo arm.** The control for the flip test is a placebo replay: step k's recorded output is injected through the same resume and injection path as the perturbation, and everything after k runs live, M times. Comparing against the placebo, not against a replay from the start, cancels any effect of the replay mechanism itself (checkpoint resume, re-serialised state, a cold prompt cache), as in [ReplayRCA](https://arxiv.org/pdf/2610.41025). The placebo pass rate also tests whether the failure reproduces at all: the recorded run failed, so if the placebo passes in more than a set share of reruns (default 25%), the failure is flaky from step k on and the step is marked `not_reproducible` rather than credited or cleared.
+
+**Flip test.** Each perturbation arm and the placebo arm run M times (default 8). A step is credited as a cause only when restoration passed, the failure reproduces under the placebo, and the perturbed pass rate exceeds the placebo pass rate significantly (one-sided Fisher's exact test, p < 0.05, Holm-corrected across the suspects and arms of one failed run). The effect is the pass-rate difference, perturbed minus placebo, reported with a Newcombe (Wilson-based) 95% interval. Each suite run has a replay cost cap.
+
+Reading the corrected and resample arms together separates two kinds of fault:
+
+| Corrected flips | Resample flips | Verdict | Meaning |
+| --- | --- | --- | --- |
+| Yes | No | `cause` | Systematic fault at step k: the prompt, tool, code or input leads the step to fail most times it runs |
+| Yes | Yes | `cause_stochastic` | Unlucky draw: the step usually gets it right; retries, voting or a lower temperature would help |
+| No | Yes | `cause_stochastic` | Same, and the judge's correction missed the real fault; the resample is the evidence |
+| No | No | `not_cause` | Changing step k does not rescue the run |
+
+Other verdicts: `not_restorable` (restoration failed), `not_reproducible` (placebo passes too often), and `inconclusive` (budget hit before M reruns per arm). Every verdict stores the arms' pass counts, the p-values and the restoration diff, so a reader can check the call.
 
 **External agents.** A black-box agent cannot be paused mid-run. Replay works only if its calls go through the capture gateway and it can be restarted on the same task; the gateway then serves the cassette up to step k and injects the perturbation. Otherwise replay is off and blame uses judge and spectrum only.
 
-**Known limits.** Hidden non-determinism (clock, randomness), live external state, and cassette misses once a perturbed request differs. Every miss is logged and lowers that replay's confidence.
+**Known limits.** Hidden non-determinism (clock, randomness) and live external state; the restoration check catches the first before any live rerun, the placebo arm absorbs what is left. Cassette misses once a perturbed request differs are logged and lower that replay's confidence.
 
 ## Framework adapters
 
@@ -251,7 +267,7 @@ Replay dominates cost, so it runs only on selected failures under a hard budget.
 
 - **Judge:** rule and reference evaluators run first and are free. The judge scores only the causal path of failed runs plus a sample of passing runs. Results are cached by step hash and evaluator version.
 - **Embeddings:** only for steps that ID and text-overlap matching could not link.
-- **Replay:** per failed run selected, one shared baseline (8 reruns) plus 8 reruns for each of the top 3 suspects = 32 reruns, corrected-output perturbation only. Reference and ablation perturbations are opt-in.
+- **Replay:** per failed run selected, for each of the top 3 suspects: one restoration replay served from the cassette (no model spend), then placebo, corrected and resample arms of 8 reruns each = 72 live reruns at most. An arm stops early once the result is settled, for example when the placebo passes in 3 of its first 4 reruns. Reference and ablation perturbations are opt-in; turning off resample brings the cap to 48.
 - **Budget:** each suite run has a spend cap with a hard stop, and the UI shows spend by component.
 
 ## Evaluation and scoring engine
@@ -295,6 +311,7 @@ Evaluators are plugins with one interface: take a `Step` or `Run` plus its causa
 | ADR-6 | Postgres + pgvector for the graph at start | Neo4j; Kùzu; Spanner Graph | One store that runs as Cloud SQL or self-managed Postgres; recursive CTEs handle paths of agent-run size | Revisit if reverse-trace query time grows too large |
 | ADR-7 | Data-flow edges and span-to-code links use explicit IDs first, then text overlap; embeddings only as flagged low-confidence edges | Embedding similarity as the primary method | Boilerplate and paraphrase make embeddings link unrelated steps | Some real edges are missed when agents paraphrase; tracked as edge recall |
 | ADR-8 | The capture gateway doubles as the record/replay proxy | A separate replay service; framework-only replay | One component sees every call, for internal and external agents alike | The gateway is on the critical path; needs the threat model and high availability |
+| ADR-9 | The flip test compares each perturbation to a placebo replay at the same step, after an exact restoration check | Compare to an unchanged replay from the start; trust any replay that runs | Separates the effect of the perturbation from the effect of the replay mechanism, and rejects runs the harness cannot reproduce | Up to 72 live reruns per failed run instead of 32 (48 without resample); a restoration failure blocks replay blame for that step |
 
 ## Risks and open questions
 
