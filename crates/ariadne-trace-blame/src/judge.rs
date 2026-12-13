@@ -128,10 +128,28 @@ pub fn claude_cost(model: &str, input: u64, output: u64) -> Option<f64> {
     Some((input as f64 * i + output as f64 * o) / 1e6)
 }
 
+/// HTTP client for judges. Trusts the certificates in `SSL_CERT_FILE` when it
+/// is set (a TLS-intercepting proxy, a private CA), else the platform's store.
 fn agent() -> ureq::Agent {
+    use ureq::tls::{parse_pem, PemItem, RootCerts, TlsConfig};
+    let roots = std::env::var("SSL_CERT_FILE")
+        .ok()
+        .and_then(|f| std::fs::read(f).ok())
+        .map(|pem| {
+            parse_pem(&pem)
+                .filter_map(|i| match i {
+                    Ok(PemItem::Certificate(c)) => Some(c.to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|c| !c.is_empty())
+        .map(|c| RootCerts::new_with_certs(&c))
+        .unwrap_or(RootCerts::PlatformVerifier);
     ureq::Agent::config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(600)))
         .http_status_as_error(false)
+        .tls_config(TlsConfig::builder().root_certs(roots).build())
         .build()
         .into()
 }
@@ -194,16 +212,46 @@ impl Judge for AnthropicJudge {
                 "format": {"type": "json_schema", "schema": req.schema},
             },
         });
-        let resp = self
-            .http
-            .post(format!("{}/v1/messages", self.base_url.trim_end_matches('/')))
-            .header("x-api-key", &self.api_key)
-            .header("anthropic-version", "2026-10-21")
-            .header("content-type", "application/json")
-            .send_json(&body)
-            .map_err(|e| JudgeError::Transport(e.to_string()))?;
-        let status = resp.status().as_u16();
-        let v: Value = resp.into_body().read_json().map_err(|e| JudgeError::Transport(e.to_string()))?;
+        // Retry rate limits (429), overload (529) and server errors with
+        // backoff, honouring `retry-after`.
+        let mut attempt = 0;
+        let (status, v) = loop {
+            let resp = self
+                .http
+                .post(format!("{}/v1/messages", self.base_url.trim_end_matches('/')))
+                .header("x-api-key", &self.api_key)
+                .header("anthropic-version", "2026-10-21")
+                .header("content-type", "application/json")
+                .send_json(&body);
+            let retry = |attempt: u32, after: Option<u64>| {
+                let wait = after.unwrap_or(2u64.pow(attempt + 1)).min(120);
+                std::thread::sleep(std::time::Duration::from_secs(wait));
+            };
+            match resp {
+                Err(e) if attempt < 5 => {
+                    eprintln!("judge: {e}; retrying");
+                    retry(attempt, None);
+                }
+                Err(e) => return Err(JudgeError::Transport(e.to_string())),
+                Ok(resp) => {
+                    let status = resp.status().as_u16();
+                    let after = resp
+                        .headers()
+                        .get("retry-after")
+                        .and_then(|h| h.to_str().ok())
+                        .and_then(|s| s.trim().parse::<u64>().ok());
+                    if (status == 429 || status >= 500) && attempt < 5 {
+                        eprintln!("judge: HTTP {status}; retrying");
+                        retry(attempt, after);
+                    } else {
+                        let v: Value =
+                            resp.into_body().read_json().map_err(|e| JudgeError::Transport(e.to_string()))?;
+                        break (status, v);
+                    }
+                }
+            }
+            attempt += 1;
+        };
         if status >= 400 {
             return Err(JudgeError::Transport(format!("HTTP {status}: {}", v["error"]["message"])));
         }

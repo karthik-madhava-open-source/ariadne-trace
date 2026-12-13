@@ -60,13 +60,30 @@ We have not found BLADE, EMFA or FAMAS results on TraceElephant.
 
 ## Ariadne results
 
-| Run | Dataset | Judge | Reference | Audit | Agent | Step | Step top-3 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Rules only (no LLM) | Who&When HC | none | — | off | 6.9 | 1.7 | 10.3 |
-| Rules only (no LLM) | Who&When AG | none | — | off | 49.2 | 15.9 | 50.0 |
-| Rules only (no LLM) | TraceElephant | none | — | off | 33.9 | 7.3 | 15.1 |
+Run on 2026-12-13, all-at-once judge, **without the reference answer**, 4,000 characters per field (1,500 for TraceElephant). Percent, agent / step / top-3 step. Judges ran at effort `medium`. Total judge cost: about $6.20.
 
-The rules-only rows are a floor, not a claim: without a judge there is almost no signal on these logs. The judge rows will be added once the judge runs are done (see the [Cost](#cost) plan).
+**Who&When**
+
+| Run | Hand-Crafted (58) | Algorithm-Generated (126) | Cost |
+| --- | --- | --- | --- |
+| Rules only, no LLM (floor) | 6.9 / 1.7 / 10.3 | 49.2 / 15.9 / 50.0 | $0 |
+| Ariadne + Claude Haiku 5.5 | 50.0 / 20.7 / 22.4 | 59.5 / 43.7 / 62.7 | $0.27 |
+| Ariadne + Claude Haiku 5.5 + handoff audit | 56.9 / 29.3 / 37.9 | 60.3 / 43.7 / 69.8 | $1.06 |
+| Ariadne + Claude Sonnet 5.5 | **62.1 / 32.8 / 32.8** | **63.5 / 46.0 / 60.3** | $4.56 |
+
+**TraceElephant** (218 labelled cases)
+
+| Run | Captain-Agent (85) | Magentic-One (89) | SWE-agent (44) | All | Cost |
+| --- | --- | --- | --- | --- | --- |
+| Rules only, no LLM (floor) | — | — | — | 33.9 / 7.3 / 15.1 | $0 |
+| Ariadne + Claude Haiku 5.5 | 57.6 / 27.1 / 43.5 | 71.9 / 31.5 / 38.2 | 50.0 / 4.5 / 9.1 | 61.9 / 24.3 / 34.4 | $0.34 |
+
+**Reading these numbers**
+
+- Against the published methods without the reference answer, Ariadne with Sonnet 5.5 beats BLADE (58.6 / 31.0) on Hand-Crafted and ties EMFA's step accuracy there (32.8), but EMFA names the right agent more often (74.1). On Algorithm-Generated, EMFA (66.7 / 50.0) and BLADE (66.7 / 54.0) lead. On TraceElephant, Ariadne with Haiku 5.5 is above the paper's all-at-once (58.0 / 22.7) and close to its best method (60.6 / 27.6), which re-runs the system.
+- **Handoff audit gain** (Haiku 5.5, same settings otherwise): +6.9 agent and +8.6 step points on Hand-Crafted, the longer logs where hand-offs are paraphrased. On Algorithm-Generated, top-1 is unchanged, though top-3 rises by 7.1 points.
+- Judge models differ between rows. Sonnet 5.5 is newer than the GPT-4o most papers used, and without the audit Ariadne's verdict on these logs is mostly the judge's, since output-only logs give the spectrum and the rules little to work with. Part of the gain is the model's, not the method's. Sonnet 5.5 with the audit is the fair head-to-head; on Hand-Crafted it costs about $16.
+- SWE-agent step accuracy is low (4.5%). Its labels name the *tool* (`str_replace_editor`, `bash`) as the agent, and its decisive steps are code edits that only a test run reveals. Replay (step 4) is the signal for that.
 
 ## Running the benchmarks
 
