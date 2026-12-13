@@ -3,6 +3,8 @@ name = "ariadne-trace-langgraph"
 version = "0.1.0"
 description = "Ariadne Trace adapter for LangGraph: OpenInference spans plus code locations, exported over OTLP"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = [
     "langgraph>=1.0",
     "langchain-core>=1.0",
