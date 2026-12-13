@@ -253,9 +253,18 @@ impl Budget {
         self.used.load(Ordering::Relaxed)
     }
     fn take(&self) -> bool {
-        self.used
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |u| (u < self.max_calls).then_some(u + 1))
-            .is_ok()
+        // A compare-exchange loop rather than `fetch_update`, which newer
+        // toolchains deprecate in favour of `try_update`.
+        let mut cur = self.used.load(Ordering::Relaxed);
+        loop {
+            if cur >= self.max_calls {
+                return false;
+            }
+            match self.used.compare_exchange_weak(cur, cur + 1, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return true,
+                Err(now) => cur = now,
+            }
+        }
     }
 }
 
