@@ -72,3 +72,11 @@ cargo test --workspace
 (cd adapters/langgraph && uv run pytest -q)
 scripts/e2e.sh
 ```
+
+## Contributing
+
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md): every commit needs a DCO sign-off (`git commit -s`).
+
+## License
+
+Ariadne Trace is licensed under the [Apache License 2.0](LICENSE). Contributions are accepted under the same license.
