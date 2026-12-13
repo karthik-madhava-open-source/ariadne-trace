@@ -34,6 +34,9 @@ const ENVELOPE_KEYS: &[&str] = &[
     "invalid_tool_calls",
     "artifact",
     "example",
+    "invocation_id",
+    "author",
+    "timestamp",
 ];
 
 /// Keys whose string values are identifiers worth matching exactly.

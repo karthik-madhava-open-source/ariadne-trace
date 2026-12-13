@@ -14,7 +14,8 @@
 //!    confidence at most 0.5. The causal path ignores these unless asked.
 //!
 //! Two structural kinds complete the picture: [`MatchMethod::Routing`] (a
-//! router step's output names the graph node that ran next) and
+//! router step's output names the graph node that ran next, or a hand-off
+//! names the agent that ran next) and
 //! [`MatchMethod::Containment`] (a container step, such as a graph node or
 //! workflow, re-emits content a step inside it produced).
 
@@ -100,6 +101,15 @@ impl<'g> RunIndex<'g> {
 
     pub fn is_ancestor(&self, anc: &str, of: &str) -> bool {
         self.ancestors(of).contains(&anc)
+    }
+
+    /// `a` started before `b` did.
+    pub fn started_before(&self, a: usize, b: usize) -> bool {
+        let (sa, sb) = (self.step(a), self.step(b));
+        if sa.start_unix_nano == sb.start_unix_nano {
+            return a < b;
+        }
+        sa.start_unix_nano < sb.start_unix_nano
     }
 
     /// `a` finished no later than `b` started.
@@ -189,11 +199,13 @@ pub fn infer_feeds_indexed(ix: &RunIndex, cfg: &DataflowConfig) -> Vec<Edge> {
         (0..n).filter_map(|i| ix.step(i).tool_call_id.as_deref().map(|id| (id, i))).collect();
     for (&call, &t) in &tool_by_call {
         // Requester: the latest step before the tool whose output carries the id.
+        // Some frameworks (Google ADK) keep the model's span open while the
+        // tools it asked for run, so the requester only has to start first.
         let requester = (0..n)
-            .filter(|&a| a != t && ix.before(a, t) && !ix.is_container(&ix.step(a).id))
+            .filter(|&a| a != t && ix.started_before(a, t) && !ix.is_container(&ix.step(a).id))
             .filter(|&a| ix.outputs[a].ids.contains(call) || raw_has(ix.step(a).output.as_deref(), call))
             .filter(|&a| !raw_has(ix.step(a).input.as_deref(), call))
-            .max_by_key(|&a| (ix.step(a).end_unix_nano, a));
+            .max_by_key(|&a| (ix.step(a).start_unix_nano, a));
         if let Some(a) = requester {
             put(a, t, 0, MatchMethod::ExplicitId, 1.0);
         }
@@ -326,6 +338,35 @@ fn routing_edges(ix: &RunIndex) -> Vec<Edge> {
             out.push(feeds(ix, r, b, MatchMethod::Routing, 1.0));
         }
     }
+    // Hand-offs: a handoff step, or a transfer/handoff tool (ADK's
+    // transfer_to_agent, OpenAI Agents' transfer_to_*), whose arguments name
+    // the agent that runs next. The target often runs as a sibling of the
+    // agent that handed off, not as its child.
+    for h in 0..n {
+        let s = ix.step(h);
+        let tool = s.tool_name.as_deref().unwrap_or(&s.name).to_lowercase();
+        let is_handoff = s.kind == StepKind::Handoff
+            || (s.kind == StepKind::Tool && (tool.contains("transfer") || tool.contains("handoff")));
+        if !is_handoff {
+            continue;
+        }
+        let args = &ix.inputs[h];
+        let next = (0..n)
+            .filter(|&b| ix.step(b).kind == StepKind::Agent && b != h && ix.started_before(h, b))
+            .filter(|&b| !ix.is_ancestor(&ix.step(b).id, &s.id))
+            .filter(|&b| {
+                ix.step(b).agent.as_deref().is_some_and(|a| {
+                    let a = crate::text::normalise(a);
+                    args.unit_set.contains(&a)
+                        || tool.ends_with(&format!("_{a}"))
+                        || args.text.lines().any(|l| l == a)
+                })
+            })
+            .min_by_key(|&b| (ix.step(b).start_unix_nano, b));
+        if let Some(b) = next {
+            out.push(feeds(ix, h, b, MatchMethod::Routing, 1.0));
+        }
+    }
     out
 }
 
@@ -454,6 +495,57 @@ pub(crate) mod tests {
         let pairs: Vec<_> = e.iter().map(|e| (e.from.as_str(), e.to.as_str(), e.method.unwrap())).collect();
         assert!(pairs.contains(&("l", "t", MatchMethod::ExplicitId)));
         assert!(pairs.contains(&("t", "w", MatchMethod::ExplicitId)));
+    }
+
+    #[test]
+    fn model_span_still_open_while_its_tool_runs() {
+        // Google ADK shape: the tool step starts and ends inside the model
+        // step's time window, as a sibling under the agent.
+        let mut llm = step(
+            "l",
+            StepKind::Llm,
+            "llm",
+            "q",
+            r#"{"function_call":{"id":"call_s_0","args":{"query":"rev"}}}"#,
+            1,
+        );
+        llm.end_unix_nano = 100;
+        let mut tool =
+            step("t", StepKind::Tool, "search", r#"{"query":"rev"}"#, "Revenue was 4.2 million dollars", 2);
+        tool.tool_call_id = Some("call_s_0".into());
+        let g = graph(vec![llm, tool], &[]);
+        let e = infer_feeds(&g, &DataflowConfig::default());
+        assert!(
+            e.iter()
+                .any(|e| (e.from.as_str(), e.to.as_str(), e.method)
+                    == ("l", "t", Some(MatchMethod::ExplicitId)))
+        );
+    }
+
+    #[test]
+    fn transfer_tool_routes_to_the_sibling_agent_it_names() {
+        let mut a = step("coord", StepKind::Agent, "invoke_agent coordinator", "", "", 1);
+        a.agent = Some("coordinator".into());
+        a.end_unix_nano = 40;
+        let mut t = step(
+            "xfer",
+            StepKind::Tool,
+            "transfer_to_agent",
+            r#"{"agent_name":"research_pipeline"}"#,
+            "{}",
+            2,
+        );
+        t.tool_name = Some("transfer_to_agent".into());
+        let mut b = step("rp", StepKind::Agent, "invoke_agent research_pipeline", "", "", 5);
+        b.agent = Some("research_pipeline".into());
+        let g = graph(vec![a, t, b], &[("coord", "xfer")]);
+        let e = infer_feeds(&g, &DataflowConfig::default());
+        let r: Vec<_> = e
+            .iter()
+            .filter(|e| e.method == Some(MatchMethod::Routing))
+            .map(|e| (e.from.as_str(), e.to.as_str()))
+            .collect();
+        assert_eq!(r, vec![("xfer", "rp")]);
     }
 
     #[test]

@@ -31,11 +31,11 @@ A `FEEDS` edge `a -> b` means `b`'s input contains content `a` produced: content
 
 | Tier | Method | Confidence | Rule |
 | --- | --- | --- | --- |
-| 1 | `explicit_id` | 1.0 | A model output that requests tool call `X` feeds the tool step with call id `X`; both feed every later step whose input carries `X` |
+| 1 | `explicit_id` | 1.0 | A model output that requests tool call `X` feeds the tool step with call id `X`; both feed every later step whose input carries `X`. The requester only has to start before the tool, because Google ADK keeps the model's span open while its tools run |
 | 2 | `text_overlap` (exact) | 0.95 / 0.85 / 0.7 by unit length (≥24, ≥12, shorter) | A produced unit (at least 6 characters) appears in a later step's input |
 | 2 | `text_overlap` (fuzzy) | 0.5 to 0.9 | At least 60% of a produced unit's word 5-grams appear in a later input (paraphrase, partial quote) |
 | 3 | `embedding` | ≤ 0.5, flagged | Optional `Embedder`; only for produced units nothing else linked. The causal path ignores these unless `follow_embeddings` is set |
-| — | `routing` | 1.0 | A router step's output names the graph node that ran next (control dependency) |
+| — | `routing` | 1.0 | A router step's output names the graph node that ran next, or a hand-off (a handoff step, or a `transfer`/`handoff` tool such as ADK's `transfer_to_agent`) names the agent that ran next, which may be a sibling rather than a child (control dependency) |
 | — | `containment` | 1.0 | A container (graph node, workflow, agent loop) re-emits what a step inside it produced. Structural: used to find the output's producer, not followed as data flow |
 
 When the same content was produced twice (a passage fetched twice), only the most recent producer before each reader gets the edge. Containers are never readers; the steps inside them are.
@@ -108,6 +108,7 @@ cargo run -p ariadne-trace-blame -- runs --run crates/ariadne-trace-blame/tests/
 
 ## Limits and follow-ups
 
+- Checked by hand against the Google ADK fixtures in PR 10 (native and OpenInference spans): the full 8-step path from coordinator to writer is found, including the `transfer_to_agent` hand-off. A test on those fixtures belongs here once both PRs are merged.
 - Counterfactual replay, the strongest signal, is step 4 (record and replay).
 - LangGraph state and memory reads and writes come only from what the instrumentor puts in span inputs and outputs; checkpointer-diff edges need adapter work.
 - No embedder ships; the `Embedder` trait is the hook (pgvector with the Postgres store).
