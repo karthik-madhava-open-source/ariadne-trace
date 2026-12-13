@@ -57,17 +57,51 @@ fn edge<'a>(
 #[test]
 fn static_pass_finds_the_app_agents_models_and_tools() {
     let sg = static_graph(true);
-    let ids = |k| sg.nodes.iter().filter(|n| n.kind == k).map(|n| n.id.as_str()).collect::<Vec<_>>();
-    assert_eq!(ids(StaticNodeKind::Graph), ["graph:coordinator"]);
+    // The adapter's own tests build throwaway agents too; look at the apps.
+    let ids = |k| {
+        sg.nodes
+            .iter()
+            .filter(|n| n.kind == k && n.file.starts_with("reference_agent/"))
+            .map(|n| n.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    // adapters/adk holds both apps: agent.py (ADK 1 style) and the ADK 2
+    // workflow app with its A2A fact checker; google_adk2.rs covers the latter.
+    assert_eq!(ids(StaticNodeKind::Graph), ["graph:checker", "graph:coordinator", "graph:research_workflow"]);
     assert_eq!(
         ids(StaticNodeKind::Agent),
-        ["agent:coordinator", "agent:research_pipeline", "agent:researcher", "agent:writer"]
+        [
+            "agent:analyst",
+            "agent:checker",
+            "agent:coordinator",
+            "agent:fact_checker",
+            "agent:reporter",
+            "agent:research_pipeline",
+            "agent:researcher",
+            "agent:writer"
+        ]
     );
     assert_eq!(
         ids(StaticNodeKind::Model),
-        ["model:scripted-coordinator", "model:scripted-planner", "model:scripted-writer"]
+        [
+            "model:scripted-analyst",
+            "model:scripted-checker",
+            "model:scripted-coordinator",
+            "model:scripted-planner",
+            "model:scripted-reporter",
+            "model:scripted-writer"
+        ]
     );
-    assert_eq!(ids(StaticNodeKind::Tool), ["tool:calculator", "tool:search_docs", "tool:transfer_to_agent"]);
+    assert_eq!(
+        ids(StaticNodeKind::Tool),
+        [
+            "tool:arithmetic",
+            "tool:calculator",
+            "tool:find_passage",
+            "tool:search_docs",
+            "tool:transfer_to_agent"
+        ]
+    );
     let calc = sg.node("tool:calculator").unwrap();
     assert_eq!(calc.code_unit.as_deref(), Some("fn:reference_agent/agent.py:calculator"));
     assert_eq!(calc.framework.as_deref(), Some("google-adk"));

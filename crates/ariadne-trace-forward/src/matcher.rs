@@ -138,11 +138,16 @@ fn compatible(kind: StepKind) -> &'static [StaticNodeKind] {
 }
 
 /// Registered name of the workflow a step runs: OTel GenAI's
-/// `gen_ai.workflow.name`, the name in an `invoke_workflow {name}` span name,
-/// or the span name itself (LangGraph's root span is named after the graph).
+/// `gen_ai.workflow.name`, the name in an `invoke_workflow {name}` or ADK
+/// OpenInference `invocation [{app}]` span name, or the span name itself
+/// (LangGraph's root span is named after the graph).
 pub fn workflow_name(step: &Step) -> &str {
     if let Some(n) = step.attributes.get("gen_ai.workflow.name").and_then(|v| v.as_str()) {
         return n;
+    }
+    if let Some(app) = step.name.strip_prefix("invocation [").and_then(|n| n.strip_suffix(']')) {
+        // OpenInference's ADK runner span, named after the app.
+        return app;
     }
     step.name.strip_prefix("invoke_workflow ").unwrap_or(&step.name)
 }
@@ -193,15 +198,24 @@ pub fn match_run(idx: &StaticIndex, run: &RunGraph, cfg: MatchConfig) -> Vec<Ste
             .filter(|s| s.kind == StepKind::Workflow && !matched.contains_key(s.id.as_str()))
             .collect();
         for wf in open {
-            let agents: BTreeSet<&str> = run
-                .children(&wf.id)
-                .into_iter()
+            let children = run.children(&wf.id);
+            let agents: BTreeSet<&str> = children
+                .iter()
                 .filter(|c| c.kind == StepKind::Agent)
                 .filter_map(|c| matched.get(c.id.as_str()))
                 .map(|(id, ..)| id.as_str())
                 .collect();
+            // Or the graph its one workflow child runs (OpenInference's ADK
+            // runner span around ADK's own `invoke_workflow`).
+            let inner: BTreeSet<&str> = children
+                .iter()
+                .filter(|c| c.kind == StepKind::Workflow)
+                .filter_map(|c| matched.get(c.id.as_str()))
+                .map(|(id, ..)| id.as_str())
+                .collect();
             let graphs = idx.graph.nodes.iter().filter(|n| n.kind == StaticNodeKind::Graph).filter(|g| {
-                idx.out(&g.id).iter().any(|(k, to)| *k == EdgeKind::Calls && agents.contains(to))
+                inner.contains(g.id.as_str())
+                    || idx.out(&g.id).iter().any(|(k, to)| *k == EdgeKind::Calls && agents.contains(to))
             });
             if let Some(g) = unique(graphs.map(|n| n.id.as_str())) {
                 matched.insert(&wf.id, (g.to_string(), MatchMethod::Signature, CONF_SIGNATURE_EXACT));
@@ -269,7 +283,8 @@ impl Ctx<'_, '_> {
                 }
             }
             StepKind::Node => {
-                unique(self.idx.named(S::GraphNode, &s.name).iter().copied().filter(|id| self.in_graph(id)))
+                let name = s.name.strip_prefix("invoke_node ").unwrap_or(&s.name);
+                unique(self.idx.named(S::GraphNode, name).iter().copied().filter(|id| self.in_graph(id)))
                     .and_then(found)
             }
             StepKind::Tool => {
@@ -279,7 +294,19 @@ impl Ctx<'_, '_> {
                 unique(self.idx.named(S::Model, s.model.as_deref()?).iter().copied()).and_then(found)
             }
             StepKind::Agent => {
-                unique(self.idx.named(S::Agent, s.agent.as_deref()?).iter().copied()).and_then(found)
+                let agent = s.agent.as_deref()?;
+                // An agent that is a node of the graph it runs in (an ADK 2
+                // `Workflow` member) is that graph node; the node's code unit
+                // is the agent.
+                if let Some(g) = self.graph {
+                    let id = format!("node:{g}/{agent}");
+                    if let Some(n) = self.idx.node(&id) {
+                        if n.code_unit.as_deref() == Some(&format!("agent:{agent}")) {
+                            return found(&n.id);
+                        }
+                    }
+                }
+                unique(self.idx.named(S::Agent, agent).iter().copied()).and_then(found)
             }
             _ => None,
         }

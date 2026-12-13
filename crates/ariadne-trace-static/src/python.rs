@@ -29,6 +29,8 @@ pub struct Unit {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     Str(String),
+    /// An integer or float literal, as written.
+    Num(String),
     Name(String),
     Attr(Box<Value>, String),
     Call(Box<Value>, Vec<Arg>),
@@ -407,6 +409,7 @@ impl Walker<'_> {
             }
             // Constants read as names, so `x=True` can be told from `x=False`.
             "true" | "false" | "none" => Value::Name(self.text(node)),
+            "integer" | "float" => Value::Num(self.text(node)),
             "parenthesized_expression" => node.named_child(0).map(|n| self.value(n)).unwrap_or(Value::Other),
             _ => Value::Other,
         }

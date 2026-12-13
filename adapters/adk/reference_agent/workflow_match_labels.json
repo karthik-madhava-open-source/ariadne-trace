@@ -1,0 +1,27 @@
+{
+  "agent": "Google ADK 2 workflow reference app (adapters/adk/reference_agent/workflow_app.py), native and OpenInference span names",
+  "rules": [
+    { "kind": "workflow", "name": "invoke_workflow research_workflow", "expected": "graph:research_workflow" },
+    { "kind": "workflow", "name": "invocation [adk-workflow-app]", "expected": "graph:research_workflow" },
+    { "kind": "workflow", "name": "invoke_workflow checker", "expected": "graph:checker" },
+    { "kind": "workflow", "name": "invocation [checker]", "expected": "graph:checker" },
+    { "kind": "node", "name": "invoke_node classify", "expected": "node:research_workflow/classify" },
+    { "kind": "node", "name": "invoke_node decline", "expected": "node:research_workflow/decline" },
+    { "kind": "agent", "name": "invoke_agent analyst", "expected": "node:research_workflow/analyst" },
+    { "kind": "agent", "name": "agent_run [analyst]", "expected": "node:research_workflow/analyst" },
+    { "kind": "agent", "name": "invoke_agent fact_checker", "expected": "node:research_workflow/fact_checker" },
+    { "kind": "agent", "name": "agent_run [fact_checker]", "expected": "node:research_workflow/fact_checker" },
+    { "kind": "agent", "name": "invoke_agent reporter", "expected": "node:research_workflow/reporter" },
+    { "kind": "agent", "name": "agent_run [reporter]", "expected": "node:research_workflow/reporter" },
+    { "kind": "agent", "name": "invoke_agent checker", "expected": "agent:checker" },
+    { "kind": "agent", "name": "agent_run [checker]", "expected": "agent:checker" },
+    { "kind": "llm", "name": "generate_content scripted-analyst", "expected": "model:scripted-analyst" },
+    { "kind": "llm", "name": "generate_content scripted-checker", "expected": "model:scripted-checker" },
+    { "kind": "llm", "name": "generate_content scripted-reporter", "expected": "model:scripted-reporter" },
+    { "kind": "llm", "name": "call_llm", "model": "scripted-analyst", "expected": "model:scripted-analyst" },
+    { "kind": "llm", "name": "call_llm", "model": "scripted-checker", "expected": "model:scripted-checker" },
+    { "kind": "llm", "name": "call_llm", "model": "scripted-reporter", "expected": "model:scripted-reporter" },
+    { "kind": "tool", "name": "execute_tool find_passage", "expected": "tool:find_passage" },
+    { "kind": "tool", "name": "execute_tool arithmetic", "expected": "tool:arithmetic" }
+  ]
+}

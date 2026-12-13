@@ -15,7 +15,7 @@ OTLP spans ──▶ ariadne-trace-ingest ─▶ RunGraph(s) ──────�
 | --- | --- | --- |
 | Parse | `ariadne-trace-static::python` | tree-sitter Python: functions, classes (with decorators and bases), call sites, assignments, `from x import y`, identifier references, router `return "..."` literals |
 | Resolve | `ariadne-trace-static::scip` | Reads a scip-python index: symbol at a position, symbol to definition. Calls SCIP resolves get confidence 1.0; SCIP is authoritative where it has an occurrence (a symbol from a dependency means the call leaves the tree). Without SCIP, calls resolve by name in the file and through imports at 0.5 |
-| Recognise | `ariadne-trace-static::langgraph`, `::adk` | LangGraph: `StateGraph` + `add_node` / `add_edge` / `add_conditional_edges` / `set_entry_point`, `ToolNode([...])`, `@tool`, `StructuredTool.from_function`, chat-model constructors (incl. classes deriving `BaseChatModel`) through `.bind_tools(...)`. Google ADK: apps, agents, sub-agents, hand-off targets, tools and models ([google-adk.md](google-adk.md)) |
+| Recognise | `ariadne-trace-static::langgraph`, `::adk` | LangGraph: `StateGraph` + `add_node` / `add_edge` / `add_conditional_edges` / `set_entry_point`, `ToolNode([...])`, `@tool`, `StructuredTool.from_function`, chat-model constructors (incl. classes deriving `BaseChatModel`) through `.bind_tools(...)`. Google ADK: apps, agents, sub-agents, hand-off targets, tools and models, ADK 2 `Workflow` graphs, MCP toolsets and A2A remote agents ([google-adk.md](google-adk.md)) |
 | Match | `ariadne-trace-forward::matcher` | Step to static node (`INSTANCE_OF`), in the spec's order: registered name, then adapter code location, then signature |
 | Aggregate | `ariadne-trace-forward` | Hit counts, runs and latency per node; traversal counts and gaps per edge; unhit constructs; runtime-only nodes and edges |
 | Score | `ariadne-trace-forward::metrics` | Precision and recall against hand labels, per step kind, per tier |
@@ -34,6 +34,8 @@ All of it is Rust. The only non-Rust tool is scip-python itself (run through `sc
 | Model client | `model:<model name>` | `model:scripted-planner` |
 | Agent (ADK) | `agent:<registered name>` | `agent:researcher` |
 | App (ADK) | `graph:<root agent name>` | `graph:coordinator` |
+| Workflow (ADK 2) | `graph:<workflow name>`, members `node:<workflow>/<name>` | `node:research_workflow/classify` |
+| MCP tool | `tool:<registered name>`, framework `mcp`, code unit the server function | `tool:find_passage` |
 
 Constructs carry `code_unit`, the function that implements them, so a hit on `node:build_graph/planner` also counts on `fn:...:planner`, and parent/child steps link through it (graph node `planner` reaches `model:scripted-planner` via `fn planner CALLS model`).
 

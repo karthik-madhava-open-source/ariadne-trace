@@ -39,6 +39,9 @@ fn genai_kind(op: &str) -> StepKind {
         "execute_tool" => StepKind::Tool,
         "invoke_agent" => StepKind::Agent,
         "plan" => StepKind::Plan,
+        // One node of a workflow graph, such as a function node of a Google
+        // ADK 2 `Workflow`. Agent nodes come as `invoke_agent`.
+        "invoke_node" => StepKind::Node,
         // invoke_workflow, and invoke_{framework_entrypoint} such as invoke_runner.
         op if op.starts_with("invoke_") => StepKind::Workflow,
         // create_agent and anything newer than this mapping.
@@ -57,7 +60,7 @@ fn openinference_kind(kind: &str, span: &SpanRecord, is_root: bool) -> Option<St
         "CHAIN" => {
             if is_graph_node(span) {
                 StepKind::Node
-            } else if is_root {
+            } else if is_root || is_adk_invocation(span) {
                 StepKind::Workflow
             } else if has_code_location(span) {
                 // A user function the adapter stamped, e.g. a router.
@@ -72,6 +75,14 @@ fn openinference_kind(kind: &str, span: &SpanRecord, is_root: bool) -> Option<St
         // is agent behaviour.
         _ => return None,
     })
+}
+
+/// The OpenInference Google ADK instrumentor's runner span, `invocation
+/// [app]`. It is a run of an agent tree even when it is not the trace root:
+/// an agent served over A2A runs one inside its caller's trace.
+fn is_adk_invocation(span: &SpanRecord) -> bool {
+    span.name.starts_with("invocation [")
+        && span.scope.as_deref().is_some_and(|s| s.starts_with("openinference.instrumentation.google_adk"))
 }
 
 fn has_code_location(span: &SpanRecord) -> bool {
@@ -124,6 +135,7 @@ mod tests {
             ("invoke_workflow", StepKind::Workflow),
             ("invoke_runner", StepKind::Workflow),
             ("plan", StepKind::Plan),
+            ("invoke_node", StepKind::Node),
             ("embeddings", StepKind::Retrieval),
             ("create_agent", StepKind::Other),
         ];
