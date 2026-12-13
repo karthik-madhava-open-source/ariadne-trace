@@ -1,0 +1,14 @@
+{
+  "agent": "LangGraph reference agent (adapters/langgraph/reference_agent)",
+  "rules": [
+    { "kind": "workflow", "name": "LangGraph", "expected": "graph:build_graph" },
+    { "kind": "node", "name": "planner", "expected": "node:build_graph/planner" },
+    { "kind": "node", "name": "tools", "expected": "node:build_graph/tools" },
+    { "kind": "node", "name": "writer", "expected": "node:build_graph/writer" },
+    { "kind": "function", "name": "route_after_planner", "expected": "router:build_graph/route_after_planner" },
+    { "kind": "llm", "name": "ScriptedChatModel", "model": "scripted-planner", "expected": "model:scripted-planner" },
+    { "kind": "llm", "name": "ScriptedChatModel", "model": "scripted-writer", "expected": "model:scripted-writer" },
+    { "kind": "tool", "name": "search_docs", "expected": "tool:search_docs" },
+    { "kind": "tool", "name": "calculator", "expected": "tool:calculator" }
+  ]
+}
