@@ -1,4 +1,4 @@
-"""Reference LangGraph agent for agent-evaluator.
+"""Reference LangGraph agent for Ariadne Trace.
 
 A small research assistant: a planner model decides which tools to call, a
 tool node runs them, and a writer model drafts the answer. The model is
@@ -7,7 +7,7 @@ run produces the same trace shape. It exists to exercise the ingest end to end.
 
 Run it against a local collector::
 
-    cargo run -p ae-collector &
+    cargo run -p ariadne-trace-collector &
     uv run python -m reference_agent.agent "What is 17% of the 2025 revenue?"
 """
 
@@ -26,7 +26,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
-from ae_langgraph import code_location, instrument
+from ariadne_trace_langgraph import code_location, instrument
 
 # --- Tools -------------------------------------------------------------------
 

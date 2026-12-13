@@ -8,17 +8,17 @@ The forward graph is the static code map with runs laid over it. Static analysis
 source tree ──tree-sitter──▶ syntax facts ──┐
                                             ├─▶ recognisers ─▶ StaticGraph ─┐
 scip-python ──▶ SCIP index ─▶ resolution ───┘                               ├─▶ matcher ─▶ ForwardGraph
-OTLP spans ──▶ ae-ingest ─▶ RunGraph(s) ────────────────────────────────────┘          └─▶ precision / recall
+OTLP spans ──▶ ariadne-trace-ingest ─▶ RunGraph(s) ────────────────────────────────────┘          └─▶ precision / recall
 ```
 
 | Stage | Crate | What it does |
 | --- | --- | --- |
-| Parse | `ae-static::python` | tree-sitter Python: functions, classes (with decorators and bases), call sites, assignments, `from x import y`, identifier references, router `return "..."` literals |
-| Resolve | `ae-static::scip` | Reads a scip-python index: symbol at a position, symbol to definition. Calls SCIP resolves get confidence 1.0; SCIP is authoritative where it has an occurrence (a symbol from a dependency means the call leaves the tree). Without SCIP, calls resolve by name in the file and through imports at 0.5 |
-| Recognise | `ae-static::langgraph` | `StateGraph` + `add_node` / `add_edge` / `add_conditional_edges` / `set_entry_point`, `ToolNode([...])`, `@tool`, `StructuredTool.from_function`, chat-model constructors (incl. classes deriving `BaseChatModel`) through `.bind_tools(...)` |
-| Match | `ae-forward::matcher` | Step to static node (`INSTANCE_OF`), in the spec's order: registered name, then adapter code location, then signature |
-| Aggregate | `ae-forward` | Hit counts, runs and latency per node; traversal counts and gaps per edge; unhit constructs; runtime-only nodes and edges |
-| Score | `ae-forward::metrics` | Precision and recall against hand labels, per step kind, per tier |
+| Parse | `ariadne-trace-static::python` | tree-sitter Python: functions, classes (with decorators and bases), call sites, assignments, `from x import y`, identifier references, router `return "..."` literals |
+| Resolve | `ariadne-trace-static::scip` | Reads a scip-python index: symbol at a position, symbol to definition. Calls SCIP resolves get confidence 1.0; SCIP is authoritative where it has an occurrence (a symbol from a dependency means the call leaves the tree). Without SCIP, calls resolve by name in the file and through imports at 0.5 |
+| Recognise | `ariadne-trace-static::langgraph` | `StateGraph` + `add_node` / `add_edge` / `add_conditional_edges` / `set_entry_point`, `ToolNode([...])`, `@tool`, `StructuredTool.from_function`, chat-model constructors (incl. classes deriving `BaseChatModel`) through `.bind_tools(...)` |
+| Match | `ariadne-trace-forward::matcher` | Step to static node (`INSTANCE_OF`), in the spec's order: registered name, then adapter code location, then signature |
+| Aggregate | `ariadne-trace-forward` | Hit counts, runs and latency per node; traversal counts and gaps per edge; unhit constructs; runtime-only nodes and edges |
+| Score | `ariadne-trace-forward::metrics` | Precision and recall against hand labels, per step kind, per tier |
 
 All of it is Rust. The only non-Rust tool is scip-python itself (run through `scripts/scip-index.sh`), which is the indexer the spec names; its output is read in Rust.
 
@@ -47,7 +47,7 @@ Edges counted at runtime: graph-node transitions under each workflow step (inclu
 
 ## Measured on the reference agent
 
-Two captured runs (revenue question: search then calculator; headcount question: search only), 27 steps, labels in `adapters/langgraph/reference_agent/match_labels.json`. Reproduce with `cargo run -p ae-forward -- ... --tiers` or `cargo test -p ae-forward`.
+Two captured runs (revenue question: search then calculator; headcount question: search only), 27 steps, labels in `adapters/langgraph/reference_agent/match_labels.json`. Reproduce with `cargo run -p ariadne-trace-forward -- ... --tiers` or `cargo test -p ariadne-trace-forward`.
 
 | Tiers enabled | Precision | Recall | Notes |
 | --- | --- | --- | --- |
@@ -56,12 +56,12 @@ Two captured runs (revenue question: search then calculator; headcount question:
 | Code location only | 1.000 | 0.556 | Model calls, the `ToolNode` node and the workflow carry no code location |
 | Signature only | 1.000 | 1.000 | Names in this agent are unambiguous |
 
-The reference agent is small and unambiguous, so these numbers mostly show that each tier works. The adversarial tests (`crates/ae-forward/tests/adversarial.rs`) cover what it does not: two graphs with the same default name and a shared node name, a stale code location, and a dynamic tool that must stay runtime-only. A larger labelled agent (multi-agent, handoffs) is the next benchmark worth adding.
+The reference agent is small and unambiguous, so these numbers mostly show that each tier works. The adversarial tests (`crates/ariadne-trace-forward/tests/adversarial.rs`) cover what it does not: two graphs with the same default name and a shared node name, a stale code location, and a dynamic tool that must stay runtime-only. A larger labelled agent (multi-agent, handoffs) is the next benchmark worth adding.
 
 ## Limits and follow-ups
 
 - Python only; the TypeScript static pass (scip-typescript, tree-sitter-typescript) is Phase 3 in the spec.
 - Recognisers cover LangGraph/LangChain. CrewAI, Agent Framework, Claude Agent SDK, OpenAI Agents SDK and ADK recognisers plug in beside `langgraph.rs`.
 - Graph building through helpers (`add_sequence`, subgraphs added as nodes, nodes added in loops) is not followed yet.
-- The forward graph is a library and CLI (`ae-forward`). Serving it from the collector (`GET /v1/forward`) needs the static graph stored next to runs, which fits the Postgres storage PR.
-- The SCIP fixture (`crates/ae-forward/tests/fixtures/reference_agent.scip`) must be regenerated with `scripts/scip-index.sh` when the reference agent changes; e2e regenerates it on every run.
+- The forward graph is a library and CLI (`ariadne-trace-forward`). Serving it from the collector (`GET /v1/forward`) needs the static graph stored next to runs, which fits the Postgres storage PR.
+- The SCIP fixture (`crates/ariadne-trace-forward/tests/fixtures/reference_agent.scip`) must be regenerated with `scripts/scip-index.sh` when the reference agent changes; e2e regenerates it on every run.

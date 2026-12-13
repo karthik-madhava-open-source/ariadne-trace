@@ -25,11 +25,11 @@ Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph mode
 
 | Path | What it is |
 | --- | --- |
-| `crates/ae-model` | Graph model: runs, steps, agents, tools, scores, verdicts, edge kinds |
-| `crates/ae-ingest` | Decodes OTLP exports and normalises OTel GenAI and OpenInference spans into a run graph |
-| `crates/ae-collector` | OTLP/HTTP receiver (`POST /v1/traces`) and run-graph API (`GET /v1/runs/{id}`) |
-| `crates/ae-static` | Static pass: tree-sitter parse of Python, SCIP call resolution, LangGraph/LangChain recogniser (graphs, nodes, routers, tools, models) |
-| `crates/ae-forward` | Merges the static map with runs: step-to-code matching, hit counts, unhit paths, runtime-only nodes, match precision/recall |
+| `crates/ariadne-trace-model` | Graph model: runs, steps, agents, tools, scores, verdicts, edge kinds |
+| `crates/ariadne-trace-ingest` | Decodes OTLP exports and normalises OTel GenAI and OpenInference spans into a run graph |
+| `crates/ariadne-trace-collector` | OTLP/HTTP receiver (`POST /v1/traces`) and run-graph API (`GET /v1/runs/{id}`) |
+| `crates/ariadne-trace-static` | Static pass: tree-sitter parse of Python, SCIP call resolution, LangGraph/LangChain recogniser (graphs, nodes, routers, tools, models) |
+| `crates/ariadne-trace-forward` | Merges the static map with runs: step-to-code matching, hit counts, unhit paths, runtime-only nodes, match precision/recall |
 | `adapters/langgraph` | Python adapter for LangGraph plus a deterministic reference agent |
 | `scripts/e2e.sh` | Starts the collector, runs the reference agent, checks the run graph and the forward graph |
 | `scripts/scip-index.sh` | Generates a SCIP index for a Python agent with scip-python |
@@ -37,7 +37,7 @@ Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph mode
 ## Quick start
 
 ```sh
-cargo run -p ae-collector            # listens on 127.0.0.1:4318, the standard OTLP/HTTP port
+cargo run -p ariadne-trace-collector            # listens on 127.0.0.1:4318, the standard OTLP/HTTP port
 cd adapters/langgraph
 uv run python -m reference_agent.agent "What is 17% of the 2025 revenue?"
 curl -s localhost:4318/v1/runs        # then GET /v1/runs/<id> for the graph
@@ -47,17 +47,17 @@ Forward graph for the reference agent (static map + runs, with match precision/r
 
 ```sh
 scripts/scip-index.sh adapters/langgraph /tmp/ref.scip     # optional; needs Node.js
-cargo run -p ae-forward -- --src adapters/langgraph --scip /tmp/ref.scip \
-  --run crates/ae-ingest/tests/fixtures/openinference_langgraph.pb \
+cargo run -p ariadne-trace-forward -- --src adapters/langgraph --scip /tmp/ref.scip \
+  --run crates/ariadne-trace-ingest/tests/fixtures/openinference_langgraph.pb \
   --labels adapters/langgraph/reference_agent/match_labels.json --tiers > forward.json
 ```
 
 Instrument your own LangGraph agent:
 
 ```python
-from ae_langgraph import instrument, code_location
+from ariadne_trace_langgraph import instrument, code_location
 
-provider = instrument(service_name="my-agent")   # exports to AE_COLLECTOR_ENDPOINT
+provider = instrument(service_name="my-agent")   # exports to ARIADNE_COLLECTOR_ENDPOINT
 
 @code_location          # stamps the node's span with file, function and line
 def planner(state): ...

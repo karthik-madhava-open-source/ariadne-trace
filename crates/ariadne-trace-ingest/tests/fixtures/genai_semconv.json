@@ -1,0 +1,102 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "weather-service" } },
+          { "key": "ariadne.agent.version", "value": { "stringValue": "3f2a9c1" } },
+          { "key": "ariadne.framework", "value": { "stringValue": "custom" } }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": { "name": "weather.agent" },
+          "spans": [
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "1000000000000001",
+              "name": "invoke_agent weather",
+              "kind": 1,
+              "startTimeUnixNano": "1000",
+              "endTimeUnixNano": "9000",
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "invoke_agent" } },
+                { "key": "gen_ai.agent.name", "value": { "stringValue": "weather" } },
+                { "key": "gen_ai.input.messages", "value": { "stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Weather in Paris?\"}]}]" } },
+                { "key": "gen_ai.output.messages", "value": { "stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"Sunny, 21C\"}]}]" } },
+                { "key": "ariadne.task.id", "value": { "stringValue": "task-17" } },
+                { "key": "code.file.path", "value": { "stringValue": "agents/weather.py" } },
+                { "key": "code.function.name", "value": { "stringValue": "run_weather" } },
+                { "key": "code.line.number", "value": { "intValue": "12" } }
+              ]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "1000000000000002",
+              "parentSpanId": "1000000000000001",
+              "name": "chat gpt-5",
+              "kind": 3,
+              "startTimeUnixNano": "2000",
+              "endTimeUnixNano": "3000",
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+                { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-5" } },
+                { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "120" } },
+                { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "18" } },
+                { "key": "gen_ai.response.finish_reasons", "value": { "arrayValue": { "values": [ { "stringValue": "tool_calls" } ] } } }
+              ]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "1000000000000005",
+              "parentSpanId": "1000000000000002",
+              "name": "POST",
+              "kind": 3,
+              "startTimeUnixNano": "2100",
+              "endTimeUnixNano": "2900",
+              "attributes": [
+                { "key": "http.request.method", "value": { "stringValue": "POST" } }
+              ]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "1000000000000003",
+              "parentSpanId": "1000000000000001",
+              "name": "execute_tool get_weather",
+              "kind": 1,
+              "startTimeUnixNano": "3500",
+              "endTimeUnixNano": "5000",
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "execute_tool" } },
+                { "key": "gen_ai.tool.name", "value": { "stringValue": "get_weather" } },
+                { "key": "gen_ai.tool.description", "value": { "stringValue": "Current weather for a city" } },
+                { "key": "gen_ai.tool.call.id", "value": { "stringValue": "call_abc" } },
+                { "key": "gen_ai.tool.call.arguments", "value": { "stringValue": "{\"city\":\"Paris\"}" } },
+                { "key": "gen_ai.tool.call.result", "value": { "stringValue": "{\"temp_c\":21,\"sky\":\"sunny\"}" } },
+                { "key": "code.file.path", "value": { "stringValue": "agents/tools.py" } },
+                { "key": "code.line.number", "value": { "intValue": "40" } }
+              ]
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "1000000000000004",
+              "parentSpanId": "1000000000000001",
+              "name": "chat gpt-5",
+              "kind": 3,
+              "startTimeUnixNano": "6000",
+              "endTimeUnixNano": "8000",
+              "status": { "code": 2, "message": "rate limited, retried" },
+              "attributes": [
+                { "key": "gen_ai.operation.name", "value": { "stringValue": "chat" } },
+                { "key": "gen_ai.request.model", "value": { "stringValue": "gpt-5" } },
+                { "key": "gen_ai.response.model", "value": { "stringValue": "gpt-5-2026-08-01" } },
+                { "key": "gen_ai.usage.input_tokens", "value": { "intValue": "160" } },
+                { "key": "gen_ai.usage.output_tokens", "value": { "intValue": "9" } }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
