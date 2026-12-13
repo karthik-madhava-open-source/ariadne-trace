@@ -109,3 +109,7 @@ Both walk backwards from the failure along dependencies between steps. [BLADE](h
 2. Forward flow graph: static pass with tree-sitter and SCIP, merged with runtime spans, with match precision and recall reported.
 3. Reverse trace and blame: data-flow causal path, per-step scores, and LLM-judge plus spectrum blame, benchmarked on TraceElephant.
 4. Record and replay (cassettes, tool policy, counterfactual flip test), then the suite runner and self-hosting on Google Cloud.
+
+### How does Ariadne know a replay flip is real and not noise from the replay itself?
+
+Three guards, all in the [record and replay design](design-spec.md#record-and-replay-harness). First, a restoration check: before any live rerun, the step's recorded output is replayed from the cassette and must rebuild every recorded request and the recorded final output exactly, or the step gets no replay blame. Second, a placebo arm: the recorded output is pushed back in through the same injection path and the rest runs live, so the flip is measured against that, not against a fresh run (the [ReplayRCA](https://arxiv.org/pdf/2610.41025) control). Third, a resample arm re-draws the step from the same model, as in [Causal Agent Replay](https://arxiv.org/pdf/2606.08275), which tells a systematic fault apart from an unlucky draw.
