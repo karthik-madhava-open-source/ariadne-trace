@@ -1,11 +1,11 @@
 """Run the reference agent once and write its spans as an OTLP protobuf export.
 
-The Rust ingest tests read this file (crates/ae-ingest/tests/fixtures/), so it
+The Rust ingest tests read this file (crates/ariadne-trace-ingest/tests/fixtures/), so it
 is a real OpenInference trace rather than a hand-written one. Regenerate it
 after changing the reference agent:
 
     cd adapters/langgraph
-    uv run python scripts/capture_fixture.py ../../crates/ae-ingest/tests/fixtures/openinference_langgraph.pb
+    uv run python scripts/capture_fixture.py ../../crates/ariadne-trace-ingest/tests/fixtures/openinference_langgraph.pb
 
 An optional second argument sets the question, to capture runs that take a
 different path through the graph (the forward-graph tests use one).
@@ -16,7 +16,7 @@ import sys
 from opentelemetry.exporter.otlp.proto.common.trace_encoder import encode_spans
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from ae_langgraph import instrument
+from ariadne_trace_langgraph import instrument
 from reference_agent.agent import run
 
 

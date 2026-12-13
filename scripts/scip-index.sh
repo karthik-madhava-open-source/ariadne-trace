@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generate a SCIP index for a Python agent with scip-python (Pyright based), for
-# the static pass: `ae-static <root> --scip <out>` / `ae-forward --scip <out>`.
+# the static pass: `ariadne-trace-static <root> --scip <out>` / `ariadne-trace-forward --scip <out>`.
 #
 #   scripts/scip-index.sh adapters/langgraph /tmp/reference_agent.scip
 #

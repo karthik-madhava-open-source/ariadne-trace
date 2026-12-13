@@ -4,11 +4,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PORT="${AE_E2E_PORT:-4399}"
+PORT="${ARIADNE_E2E_PORT:-4399}"
 BASE="http://127.0.0.1:${PORT}"
 
-cargo build -q -p ae-collector --manifest-path "$ROOT/Cargo.toml"
-AE_COLLECTOR_ADDR="127.0.0.1:${PORT}" "$ROOT/target/debug/ae-collector" &
+cargo build -q -p ariadne-trace-collector --manifest-path "$ROOT/Cargo.toml"
+ARIADNE_COLLECTOR_ADDR="127.0.0.1:${PORT}" "$ROOT/target/debug/ariadne-trace-collector" &
 COLLECTOR=$!
 trap 'kill $COLLECTOR 2>/dev/null || true' EXIT
 
@@ -18,13 +18,13 @@ for _ in $(seq 1 50); do
 done
 
 cd "$ROOT/adapters/langgraph"
-AE_COLLECTOR_ENDPOINT="$BASE/v1/traces" AE_AGENT_VERSION="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)" \
+ARIADNE_COLLECTOR_ENDPOINT="$BASE/v1/traces" ARIADNE_AGENT_VERSION="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo dev)" \
   uv run python -m reference_agent.agent "What is 17% of the 2025 revenue?"
 
 RUN_ID="$(curl -sf "$BASE/v1/runs" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
-curl -sf "$BASE/v1/runs/$RUN_ID" > "${TMPDIR:-/tmp}/ae-e2e-run.json"
+curl -sf "$BASE/v1/runs/$RUN_ID" > "${TMPDIR:-/tmp}/ariadne-e2e-run.json"
 
-python3 - "${TMPDIR:-/tmp}/ae-e2e-run.json" <<'PY'
+python3 - "${TMPDIR:-/tmp}/ariadne-e2e-run.json" <<'PY'
 import json, sys
 g = json.load(open(sys.argv[1]))
 kinds = [s["kind"] for s in g["steps"]]
@@ -46,13 +46,13 @@ PY
 cd "$ROOT"
 SCIP_ARGS=()
 if command -v npx >/dev/null; then
-  SCIP_ARGS=(--scip "$(scripts/scip-index.sh adapters/langgraph "${TMPDIR:-/tmp}/ae-e2e.scip")")
+  SCIP_ARGS=(--scip "$(scripts/scip-index.sh adapters/langgraph "${TMPDIR:-/tmp}/ariadne-e2e.scip")")
 fi
-cargo run -q -p ae-forward -- --src adapters/langgraph "${SCIP_ARGS[@]}" \
-  --run "${TMPDIR:-/tmp}/ae-e2e-run.json" --labels adapters/langgraph/reference_agent/match_labels.json \
-  > "${TMPDIR:-/tmp}/ae-e2e-forward.json"
+cargo run -q -p ariadne-trace-forward -- --src adapters/langgraph "${SCIP_ARGS[@]}" \
+  --run "${TMPDIR:-/tmp}/ariadne-e2e-run.json" --labels adapters/langgraph/reference_agent/match_labels.json \
+  > "${TMPDIR:-/tmp}/ariadne-e2e-forward.json"
 
-python3 - "${TMPDIR:-/tmp}/ae-e2e-forward.json" <<'PY'
+python3 - "${TMPDIR:-/tmp}/ariadne-e2e-forward.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 m = d["metrics"]["all"]

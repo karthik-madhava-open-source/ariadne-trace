@@ -1,6 +1,6 @@
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
-from ae_langgraph import CODE_FILE, CODE_FUNCTION, CODE_LINE, instrument, uninstrument
+from ariadne_trace_langgraph import CODE_FILE, CODE_FUNCTION, CODE_LINE, instrument, uninstrument
 
 
 def _spans():
@@ -35,5 +35,5 @@ def test_resource_carries_framework_and_version():
     _, spans = _spans()
     res = spans[0].resource.attributes
     assert res["service.name"] == "test-agent"
-    assert res["ae.framework"] == "langgraph"
-    assert res["ae.agent.version"] == "abc123"
+    assert res["ariadne.framework"] == "langgraph"
+    assert res["ariadne.agent.version"] == "abc123"
