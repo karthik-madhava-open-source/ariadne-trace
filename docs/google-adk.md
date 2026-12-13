@@ -5,10 +5,10 @@ Ariadne Trace reads runs of agents built with Google's [Agent Development Kit](h
 | Part | Where | What it does |
 | --- | --- | --- |
 | Adapter | `adapters/adk` (`ariadne_trace_adk`) | Exports ADK spans over OTLP/HTTP to the collector, in either span source, and stamps tool spans with code locations |
-| Reference agent | `adapters/adk/reference_agent` | A deterministic, offline ADK agent: an LLM coordinator hands off to a `SequentialAgent` of a tool-using researcher and a writer |
+| Reference agents | `adapters/adk/reference_agent` | Two deterministic, offline apps. `agent.py`: an LLM coordinator hands off to a `SequentialAgent` of a tool-using researcher and a writer. `workflow_app.py` (ADK 2): a graph `Workflow` that routes through a function node to an analyst using an MCP toolset, a remote A2A fact checker (`fact_checker.py`) and a reporter |
 | Ingest | `crates/ariadne-trace-ingest` | Normalises both span sources into the same run graph |
-| Static pass | `crates/ariadne-trace-static/src/adk.rs` | Finds apps, agents, sub-agents, hand-off targets, tools and models in source |
-| Forward graph | `crates/ariadne-trace-forward` | Matches ADK steps to that map and counts hand-offs, sub-agent calls and tool calls |
+| Static pass | `crates/ariadne-trace-static/src/adk.rs` | Finds apps, agents, sub-agents, hand-off targets, tools and models in source, plus ADK 2 workflows, MCP toolsets and A2A links |
+| Forward graph | `crates/ariadne-trace-forward` | Matches ADK steps to that map and counts hand-offs, sub-agent calls, workflow routes, remote calls and tool calls |
 
 ## Instrument an ADK agent
 
@@ -50,7 +50,28 @@ cargo run -p ariadne-trace-collector &
 cd adapters/adk
 uv run python -m reference_agent.agent "What is 17% of the 2025 revenue?"            # OpenInference spans
 uv run python -m reference_agent.agent --native "What is 17% of the 2025 revenue?"   # native ADK spans
+uv run python -m reference_agent.workflow_app "What is 17% of the 2025 revenue?"     # ADK 2 workflow app
 ```
+
+### Agent-to-agent (A2A) calls
+
+ADK's A2A client and server do not pass the trace across the HTTP call, so without help a remote agent's spans start a new trace and the run is cut in two. The adapter has one helper for each side:
+
+```python
+from ariadne_trace_adk import traced_httpx_client, trace_context_middleware
+
+# Caller: send the W3C traceparent header with every A2A request.
+reviewer = RemoteA2aAgent(
+    name="reviewer",
+    agent_card="http://localhost:8001/.well-known/agent-card.json",
+    httpx_client=traced_httpx_client(),
+)
+
+# Served agent: read the header, so its spans join the caller's trace.
+app = trace_context_middleware(to_a2a(checker, port=8001))
+```
+
+Both sides must export to the same collector. With both helpers the served agent's workflow appears under the caller's remote agent span, as one run. The agent card's host must match the URL the server advertises (use `localhost` on both sides, or the same IP).
 
 ## What ingest reads
 
@@ -73,6 +94,25 @@ workflow   invoke_workflow coordinator          | invocation [adk-reference-agen
 - A run's input and final answer are read as plain text: from the root span when it has them (OpenInference's runner arguments and final event), otherwise from the first model call's user message and the last model call's answer (native spans, whose `invoke_workflow` span carries neither).
 - ADK keeps a model span open while the tools it requested run. Tool calls are linked to the model call that requested them by tool-call id and start order, not end order.
 
+### ADK 2: workflows, A2A and MCP
+
+The workflow app (`workflow_app.py`, tests in `google_adk.rs` named `adk2_*`) adds three shapes:
+
+```
+workflow   invoke_workflow research_workflow    | invocation [adk-workflow-app] > invoke_workflow research_workflow
+  node     invoke_node classify                   (a workflow function node)
+  agent    invoke_agent analyst                 | agent_run [analyst]
+    llm / tool find_passage (MCP) / llm / tool arithmetic / llm
+  agent    invoke_agent fact_checker            | agent_run [fact_checker]   (RemoteA2aAgent)
+    workflow invoke_workflow checker            | invocation [checker]       (the served agent, via traceparent)
+      agent  invoke_agent checker ...
+  agent    invoke_agent reporter ...
+```
+
+- `invoke_node <name>` spans are `node` steps. ADK emits them in both modes; the OpenInference instrumentor does not wrap them.
+- An OpenInference `invocation [...]` span is a workflow step even when it is not the trace root, so a served A2A agent's invocation is one.
+- MCP tools run as ordinary `execute_tool` spans with `gen_ai.tool.type=McpTool`. The MCP client's own transport spans (`MCP send ...`) are not steps.
+
 ## What the static pass finds
 
 `adk.rs` reads files that import from `google.adk`:
@@ -83,11 +123,18 @@ workflow   invoke_workflow coordinator          | invocation [adk-reference-agen
 | Agent | `Agent` / `LlmAgent`, `SequentialAgent`, `ParallelAgent`, `LoopAgent`, and user classes deriving from them or `BaseAgent`, called with a literal `name=`; assigned, nested inline, or built in a factory function | `agent:<name>` |
 | Model | `model="gemini-..."`, `model=LiteLlm(model=...)` or any model object with a `model=` argument, or a variable holding one | `model:<name>` |
 | Tool | Functions in `tools=[...]`, `FunctionTool(f)`, `LongRunningFunctionTool(f)`, `AgentTool(agent=x)`, tools imported from `google.adk.tools`, and ADK's `transfer_to_agent` for agents that can hand off | `tool:<name>` |
+| Workflow (ADK 2) | `Workflow(name=..., edges=[...])` | `graph:<name>`, and a `node:<workflow>/<member>` per member |
+| Workflow member | `START`, functions (`@node(name=...)` and `node(f, name=...)` rename them), agents, nested workflows | `node:<workflow>/<name>`, whose code unit is the `fn:`, `agent:` or `graph:` it runs |
+| MCP tool | `McpToolset(...)` / `MCPToolset(...)` whose connection args name a server in the tree (a `.py` path or `-m module`), where the server is an `MCPServer(...)` / `FastMCP(...)` with `@server.tool()` functions. `tool_filter` and `tool_name_prefix` are applied | `tool:<prefix_name>`, framework `mcp`, code unit the server function |
+| Remote agent | `RemoteA2aAgent(name=..., agent_card=URL)` | `agent:<name>` |
+| A2A app | `to_a2a(agent, port=...)` (port literal or a variable; ADK's default is 8000) | `graph:<agent name>` |
 
 Edges:
 
 - `CALLS`: app to root agent; `SequentialAgent` / `ParallelAgent` / `LoopAgent` and custom agents to their sub-agents; agent to its model; `AgentTool` to the agent it wraps.
 - `USES_TOOL`: agent, and its model, to each tool.
+- `MAY_ROUTE_TO`: between workflow members, for each chain `(a, b, c)`, fan-out tuple `(a, (b, c))`, routing map `(a, {"route": b, ...})` and `Edge(from_node=..., to_node=...)`.
+- `CALLS` (A2A): a remote agent to the `to_a2a` app in the tree served on its agent card's port, at reference confidence.
 - `MAY_HANDOFF_TO`: LLM agent to the agents `transfer_to_agent` may pick, following ADK's rules: its sub-agents; and, when its parent is an LLM agent, the parent (unless `disallow_transfer_to_parent=True`) and its peers (unless `disallow_transfer_to_peers=True`).
 
 ## Measured on the reference agent
@@ -102,11 +149,17 @@ Three captured runs (revenue question in both span sources, headcount question i
 
 Every static edge is hit and there are no runtime-only nodes or edges: the hand-off `coordinator → research_pipeline`, the pipeline's calls to `researcher` and `writer`, each agent's model, and each model-to-tool call. The headcount run leaves `tool:calculator` unhit.
 
+### ADK 2 workflow app
+
+Three captured runs (revenue question in both span sources, an off-topic question in native spans that the router declines), 32 steps, labels in `adapters/adk/reference_agent/workflow_match_labels.json` (`crates/ariadne-trace-forward/tests/google_adk2.rs`): precision and recall 1.000 (31 by registered name, the OpenInference root by signature). Every route is counted (`classify → analyst` twice, `classify → decline` once), the remote call `fact_checker → graph:checker` is hit in both span sources, and each MCP tool call links to `find_passage` in `docs_server.py`. Workflow members that are agents match their `node:` id, so routes and agents line up. No runtime-only nodes or edges.
+
 `scripts/e2e-adk.sh` runs the whole path live (collector, both span sources, SCIP, forward graph) and runs in CI.
 
 ## Limits and follow-ups
 
-- ADK 2's graph `Workflow` API (`google.adk.workflow`) is not recognised yet. ADK now marks `SequentialAgent` as deprecated in its favour, though a `Workflow` cannot yet be an LLM agent's sub-agent, so the reference agent still uses `SequentialAgent`.
-- Agents need a literal `name=`; names built at runtime leave the agent runtime-only. Toolsets (`McpToolset`, OpenAPI toolsets) and A2A remote agents are not expanded.
+- Agents and workflows need a literal `name=`; names built at runtime leave them runtime-only. Workflow edges built in a loop or a helper function are not followed.
+- MCP servers outside the source tree (a published package, `npx` servers, remote SSE / streamable HTTP servers) give no static tool nodes; their tool calls show as runtime-only. OpenAPI and other toolsets are not expanded.
+- A remote agent is linked only to an A2A app in the same tree, by port. An agent served elsewhere is a leaf, but its spans still join the run when it uses `trace_context_middleware`.
+- Static ids are names, so two apps in one tree that reuse an agent or tool name share a node.
 - Hand-off targets that are reached at runtime but not declared (for example a peer added dynamically) show as runtime-only `MAY_HANDOFF_TO` edges.
 - The ADK TypeScript and Java SDKs are not covered; the static pass is Python only.

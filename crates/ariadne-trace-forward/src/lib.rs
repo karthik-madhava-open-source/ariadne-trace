@@ -134,7 +134,7 @@ impl Agg {
             if let Some(cu) =
                 m.static_id.as_deref().and_then(|id| idx.node(id)).and_then(|n| n.code_unit.as_deref())
             {
-                if cu.starts_with("fn:") || cu.starts_with("class:") {
+                if is_unit_link(cu) {
                     self.hit(cu, rid, step.latency_nanos(), None);
                 }
             }
@@ -161,15 +161,20 @@ impl Agg {
         // Parent-child: the static edge linking them, if any.
         for e in run.edges_of(EdgeKind::ParentOf) {
             let (Some(p), Some(c)) = (run.step(&e.from), run.step(&e.to)) else { continue };
+            let (pk, ck) = (&by_step[p.id.as_str()], &by_step[c.id.as_str()]);
             // Workflow-to-node is graph membership, covered by route edges.
-            if p.kind == StepKind::Workflow && c.kind == StepKind::Node {
+            if p.kind == StepKind::Workflow && (c.kind == StepKind::Node || ck.starts_with("node:")) {
+                continue;
+            }
+            // Two spans of one construct (an app's runner span around its
+            // workflow span).
+            if pk == ck {
                 continue;
             }
             // Reached by a hand-off, counted above.
             if handed_to.contains(c.id.as_str()) {
                 continue;
             }
-            let (pk, ck) = (&by_step[p.id.as_str()], &by_step[c.id.as_str()]);
             let gap = c.start_unix_nano.saturating_sub(p.start_unix_nano);
             match static_link(idx, pk, ck) {
                 Some((kind, from, to)) => self.traverse(kind, &from, &to, rid, gap),
@@ -200,6 +205,17 @@ impl Agg {
         for wf in run.steps.iter().filter(|s| s.kind == StepKind::Workflow) {
             let wkey = &by_step[wf.id.as_str()];
             let gkey = matcher::graph_key(wkey);
+            // Members: node steps, and steps matched to a graph node (an ADK 2
+            // workflow's agents).
+            let mut nodes: Vec<&Step> = run
+                .children(&wf.id)
+                .into_iter()
+                .filter(|s| s.kind == StepKind::Node || by_step[s.id.as_str()].starts_with("node:"))
+                .collect();
+            if nodes.is_empty() {
+                continue;
+            }
+            nodes.sort_by_key(|s| s.start_unix_nano);
             let mut seq: Vec<(String, u64, u64)> = Vec::new();
             if let Some(start) =
                 gkey.map(|g| format!("node:{g}/__start__")).filter(|id| idx.node(id).is_some())
@@ -207,9 +223,6 @@ impl Agg {
                 self.hit(&start, rid, 0, None);
                 seq.push((start, wf.start_unix_nano, wf.start_unix_nano));
             }
-            let mut nodes: Vec<&Step> =
-                run.children(&wf.id).into_iter().filter(|s| s.kind == StepKind::Node).collect();
-            nodes.sort_by_key(|s| s.start_unix_nano);
             for n in &nodes {
                 seq.push((by_step[n.id.as_str()].clone(), n.start_unix_nano, n.end_unix_nano));
             }
@@ -319,7 +332,7 @@ fn static_link(idx: &StaticIndex, p: &str, c: &str) -> Option<(EdgeKind, String,
     let with_unit = |id: &str| -> Vec<String> {
         let mut v = vec![id.to_string()];
         if let Some(cu) = idx.node(id).and_then(|n| n.code_unit.clone()) {
-            if cu.starts_with("fn:") || cu.starts_with("class:") {
+            if is_unit_link(&cu) {
                 v.push(cu);
             }
         }
@@ -334,6 +347,13 @@ fn static_link(idx: &StaticIndex, p: &str, c: &str) -> Option<(EdgeKind, String,
         }
     }
     None
+}
+
+/// Whether a construct's `code_unit` is something its hits and edges carry
+/// over to: a function or class, or (for an ADK 2 workflow node) the agent or
+/// nested workflow it runs. Modules are not.
+fn is_unit_link(code_unit: &str) -> bool {
+    ["fn:", "class:", "agent:", "graph:"].iter().any(|p| code_unit.starts_with(p))
 }
 
 /// Whether `agent` handed off: a `transfer_to_agent` tool step below it.

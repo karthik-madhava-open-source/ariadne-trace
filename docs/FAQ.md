@@ -31,7 +31,7 @@ Tools such as Datadog, Honeycomb, Arize and Logfire already ingest agent traces 
 
 ### Which frameworks are supported?
 
-Any agent that emits OpenTelemetry GenAI or OpenInference spans can be ingested. First-class adapters exist for LangGraph/LangChain and Google ADK ([details](google-adk.md)); CrewAI, Microsoft Agent Framework, AG2, Claude Agent SDK and OpenAI Agents SDK are planned. Static analysis covers Python and TypeScript agents. See [Framework adapters](design-spec.md#framework-adapters).
+Any agent that emits OpenTelemetry GenAI or OpenInference spans can be ingested. First-class adapters exist for LangGraph/LangChain and Google ADK, including ADK 2 workflows, A2A remote agents and MCP toolsets ([details](google-adk.md)); CrewAI, Microsoft Agent Framework, AG2, Claude Agent SDK and OpenAI Agents SDK are planned. Static analysis covers Python and TypeScript agents. See [Framework adapters](design-spec.md#framework-adapters).
 
 ## Telemetry concepts
 

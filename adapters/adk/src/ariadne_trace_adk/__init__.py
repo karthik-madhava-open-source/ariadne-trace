@@ -1,6 +1,6 @@
 """Ariadne Trace adapter for Google ADK (Agent Development Kit).
 
-Two jobs, as for the LangGraph adapter:
+Three jobs (the LangGraph adapter has the first and last):
 
 1. Runtime hook: export ADK's spans over OTLP/HTTP to the Ariadne Trace
    collector. Two span sources are supported:
@@ -14,7 +14,14 @@ Two jobs, as for the LangGraph adapter:
      tool inputs and outputs land on the spans. The tracer provider becomes
      the global one, because ADK's tracer reads it.
 
-2. Code linkage: stamp each tool span with the user's code location
+2. Agent-to-agent (A2A) calls: ADK's A2A client and server do not carry
+   the trace across the HTTP call, so a remote agent's spans start a trace
+   of their own. ``traced_httpx_client()`` (pass it to ``RemoteA2aAgent``)
+   sends the W3C ``traceparent`` header, and ``trace_context_middleware()``
+   (wrap the app from ``to_a2a``) reads it, so the remote agent's spans join
+   the caller's run.
+
+3. Code linkage: stamp each tool span with the user's code location
    (``code.file.path``, ``code.function.name``, ``code.line.number``), which
    neither span source emits. Agents, models and tools are also matched to
    source by their registered names, so this is optional.
@@ -39,13 +46,22 @@ import inspect
 import os
 from typing import Any, Callable, Literal, TypeVar
 
-from opentelemetry import trace
+from opentelemetry import context as otel_context
+from opentelemetry import propagate, trace
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SimpleSpanProcessor, SpanExporter
 
-__all__ = ["instrument", "uninstrument", "code_location", "DEFAULT_ENDPOINT", "FRAMEWORK"]
+__all__ = [
+    "instrument",
+    "uninstrument",
+    "code_location",
+    "traced_httpx_client",
+    "trace_context_middleware",
+    "DEFAULT_ENDPOINT",
+    "FRAMEWORK",
+]
 
 DEFAULT_ENDPOINT = "http://127.0.0.1:4318/v1/traces"
 FRAMEWORK = "google-adk"
@@ -178,3 +194,43 @@ def code_location(fn: F) -> F:
         return fn(*args, **kwargs)
 
     return wrapper  # type: ignore[return-value]
+
+
+def traced_httpx_client(**kwargs: Any) -> Any:
+    """An ``httpx.AsyncClient`` that sends the current trace context.
+
+    Pass it to ``RemoteA2aAgent(..., httpx_client=traced_httpx_client())`` so
+    each A2A request carries a W3C ``traceparent`` header. Keyword arguments go
+    to ``httpx.AsyncClient``; existing request hooks are kept.
+    """
+    import httpx
+
+    async def inject(request: httpx.Request) -> None:
+        propagate.inject(request.headers)
+
+    hooks = dict(kwargs.pop("event_hooks", None) or {})
+    hooks["request"] = [*hooks.get("request", []), inject]
+    kwargs.setdefault("timeout", 60.0)
+    return httpx.AsyncClient(event_hooks=hooks, **kwargs)
+
+
+def trace_context_middleware(app: Any) -> Any:
+    """Wrap an ASGI app (such as ``to_a2a(agent)``) to continue incoming traces.
+
+    Reads the W3C trace context from each HTTP request's headers and makes it
+    current while the request is handled, so the served agent's spans become
+    children of the caller's span, in the caller's trace.
+    """
+
+    async def wrapped(scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await app(scope, receive, send)
+            return
+        carrier = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope.get("headers", [])}
+        token = otel_context.attach(propagate.extract(carrier))
+        try:
+            await app(scope, receive, send)
+        finally:
+            otel_context.detach(token)
+
+    return wrapped
