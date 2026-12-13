@@ -1,6 +1,6 @@
-# Frequently asked questions
+# Ariadne Trace: frequently asked questions
 
-Answers to questions that have come up while designing and building agent-evaluator. The [design spec](design-spec.md) has the full detail; this page is the short version.
+Answers to questions that have come up while designing and building Ariadne Trace. The [design spec](design-spec.md) has the full detail; this page is the short version.
 
 **Adding a question:** open an issue or a pull request that adds an entry under the right topic. Keep answers short, link to the spec or code for depth, and note when an answer depends on something still changing upstream (for example the OTel GenAI conventions).
 
@@ -12,16 +12,22 @@ Answers to questions that have come up while designing and building agent-evalua
 
 ## About the project
 
-### What does agent-evaluator do?
+### What does Ariadne Trace do?
 
 It turns every run of an AI agent or agent swarm into two graphs:
 
 - A **forward flow graph**: a static map of the agent's code overlaid with runtime traces, so you can see what *can* happen and what *did* happen, linked to file and line.
 - A **reverse causal trace**: starting from any output, it walks back along data-flow edges to every step that influenced it, scores each step, and ranks the likely root causes.
 
+### Why is it called Ariadne Trace?
+
+In the Greek myth, Ariadne gives Theseus a thread so he can find his way back out of the labyrinth. The reverse causal trace does the same for an agent run: it follows the thread from a bad output back through the maze of steps to the one that caused it.
+
+The packages are published as `ariadne-trace`, because the plain name `ariadne` is already taken on PyPI, crates.io and npm.
+
 ### How is this different from existing agent observability tools?
 
-Tools such as Datadog, Honeycomb, Arize and Logfire already ingest agent traces and show them as timelines with span-level evals. They don't tell you which agent, tool call or prompt was responsible for a wrong answer, and they don't connect runtime behaviour back to the source code that produced it. agent-evaluator adds those parts: code linkage, a causal graph, and blame. See [Landscape](design-spec.md#landscape) in the spec.
+Tools such as Datadog, Honeycomb, Arize and Logfire already ingest agent traces and show them as timelines with span-level evals. They don't tell you which agent, tool call or prompt was responsible for a wrong answer, and they don't connect runtime behaviour back to the source code that produced it. Ariadne Trace adds those parts: code linkage, a causal graph, and blame. See [Landscape](design-spec.md#landscape) in the spec.
 
 ### Which frameworks are supported?
 
