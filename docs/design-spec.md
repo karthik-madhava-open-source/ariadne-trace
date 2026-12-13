@@ -1,4 +1,4 @@
-# Agent evaluation engine — design spec
+# Ariadne Trace — design spec
 
 Dec 11, 2026 · Karthik Madhava
 
@@ -6,7 +6,7 @@ Dec 11, 2026 · Karthik Madhava
 
 ## Summary
 
-The engine turns any AI agent or agent swarm into two graphs: a forward flow graph of how code and control move, and a reverse trace graph that walks back from one output to every step that caused it. Each step on that reverse path is scored, and the step most likely to have caused a bad output is named.
+Ariadne Trace (Ariadne for short) is an evaluation engine that turns any AI agent or agent swarm into two graphs: a forward flow graph of how code and control move, and a reverse trace graph that walks back from one output to every step that caused it. Each step on that reverse path is scored, and the step most likely to have caused a bad output is named.
 
 **Problem.** Agent observability tools today show a timeline of spans. They do not tell you which agent, tool call or prompt is responsible for a wrong answer, and they do not connect runtime behaviour back to the source code that produced it.
 
