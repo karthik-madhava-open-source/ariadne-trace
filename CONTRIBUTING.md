@@ -72,7 +72,7 @@ Pull requests with commits that are not signed off can't be merged.
 
 1. Fork the repository and create a branch from `main`.
 2. Keep backend code in Rust. Python and TypeScript are used only for agent-side adapters and reference agents.
-3. Run the checks before you open a pull request:
+3. Run the checks before you open a pull request. [docs/development.md](docs/development.md) explains the layout, the tests and how to regenerate fixtures:
 
    ```sh
    cargo fmt --all --check
