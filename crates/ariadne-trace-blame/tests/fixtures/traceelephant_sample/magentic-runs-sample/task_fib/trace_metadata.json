@@ -1,0 +1,8 @@
+{
+ "task_id": "task_fib",
+ "task_instruction": "Compute the 20th Fibonacci number.",
+ "ground_truth": "6765",
+ "system_name": "Magentic-One",
+ "mistake_agent": "Coder",
+ "mistake_step": 2
+}

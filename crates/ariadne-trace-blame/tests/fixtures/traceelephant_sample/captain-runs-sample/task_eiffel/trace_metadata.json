@@ -1,0 +1,8 @@
+{
+ "task_id": "task_eiffel",
+ "task_instruction": "In what year was the Eiffel Tower completed?",
+ "ground_truth": "1889",
+ "system_name": "Captain-Agent",
+ "mistake_agent": "WebSurfer",
+ "mistake_step": 2
+}

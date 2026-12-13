@@ -9,11 +9,15 @@ Run it against a local collector::
 
     cargo run -p ariadne-trace-collector &
     uv run python -m reference_agent.agent "What is 17% of the 2025 revenue?"
+
+Fault injection: set ``ARIADNE_FAULT`` to break one known step, so the reverse
+trace and blame can be scored against a known root cause (see FAULTS).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from typing import Annotated, Any, Sequence, TypedDict
 
@@ -28,6 +32,25 @@ from langgraph.prebuilt import ToolNode
 
 from ariadne_trace_langgraph import code_location, instrument
 
+# --- Fault injection ---------------------------------------------------------
+
+FAULTS = {
+    # search_docs returns the headcount passage for a revenue query (bad retrieval).
+    "wrong_doc": "tool:search_docs",
+    # The planner model turns "17%" into 0.017 (wrong tool argument).
+    "bad_percent": "llm:planner",
+    # The router sends the run to the writer before the calculator has run (wrong route).
+    "early_stop": "function:route_after_planner",
+}
+
+
+def _fault() -> str | None:
+    fault = os.environ.get("ARIADNE_FAULT") or None
+    if fault is not None and fault not in FAULTS:
+        raise ValueError(f"unknown ARIADNE_FAULT {fault!r}; expected one of {sorted(FAULTS)}")
+    return fault
+
+
 # --- Tools -------------------------------------------------------------------
 
 DOCS = {
@@ -40,6 +63,8 @@ DOCS = {
 @code_location
 def search_docs(query: str) -> str:
     """Search internal documents and return the best matching passage."""
+    if _fault() == "wrong_doc" and "revenue" in query.lower():
+        return DOCS["headcount"]
     for key, passage in DOCS.items():
         if key in query.lower():
             return passage
@@ -104,7 +129,7 @@ class ScriptedChatModel(BaseChatModel):
             topic = "revenue" if "revenue" in question.lower() else "headcount"
             return AIMessage(content="", tool_calls=[_call("search_docs", {"query": topic}, step)])
         if step == 1 and "%" in question:
-            pct = float(question.split("%")[0].split()[-1]) / 100
+            pct = float(question.split("%")[0].split()[-1]) / (1000 if _fault() == "bad_percent" else 100)
             amount = _first_amount(str(tool_results[0].content))
             return AIMessage(content="", tool_calls=[_call("calculator", {"expression": f"{amount} * {pct}"}, step)])
         return AIMessage(content="I have what I need.")
@@ -153,6 +178,8 @@ def writer(state: State) -> dict[str, Any]:
 @code_location
 def route_after_planner(state: State) -> str:
     last = state["messages"][-1]
+    if _fault() == "early_stop" and any(isinstance(m, ToolMessage) for m in state["messages"]):
+        return "writer"
     return "tools" if isinstance(last, AIMessage) and last.tool_calls else "writer"
 
 
