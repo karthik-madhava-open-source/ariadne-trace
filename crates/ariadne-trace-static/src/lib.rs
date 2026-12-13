@@ -6,12 +6,14 @@
 //!    names to their definitions across files. Without one, calls are resolved
 //!    by name within the file and through `from x import y`, at lower
 //!    confidence; calls that neither can resolve are dropped.
-//! 3. Framework recognisers ([`langgraph`]) find agent constructs: graphs,
-//!    graph nodes, routers, tools and model clients, with their edges.
+//! 3. Framework recognisers find agent constructs with their edges:
+//!    [`langgraph`] (graphs, graph nodes, routers, tools, model clients) and
+//!    [`adk`] (Google ADK apps, agents, sub-agents, hand-offs, tools, models).
 //!
 //! The result is a [`StaticGraph`] whose paths are relative to the source root,
 //! the same form adapters stamp on spans as `code.file.path`.
 
+pub mod adk;
 pub mod langgraph;
 pub mod python;
 pub mod scip;
@@ -107,6 +109,7 @@ pub fn analyze(root: &str, files: &[PyFile], scip: Option<&ScipIndex>) -> Static
     }
 
     langgraph::recognise(&r, &mut b);
+    adk::recognise(&r, &mut b);
 
     let (nodes, edges) = b.finish();
     StaticGraph { root: root.to_string(), nodes, edges, scip: scip.is_some() }

@@ -1,0 +1,24 @@
+{
+  "agent": "Google ADK reference agent (adapters/adk/reference_agent), native and OpenInference span names",
+  "rules": [
+    { "kind": "workflow", "name": "invoke_workflow coordinator", "expected": "graph:coordinator" },
+    { "kind": "workflow", "name": "invocation [adk-reference-agent]", "expected": "graph:coordinator" },
+    { "kind": "agent", "name": "invoke_agent coordinator", "expected": "agent:coordinator" },
+    { "kind": "agent", "name": "agent_run [coordinator]", "expected": "agent:coordinator" },
+    { "kind": "agent", "name": "invoke_agent research_pipeline", "expected": "agent:research_pipeline" },
+    { "kind": "agent", "name": "agent_run [research_pipeline]", "expected": "agent:research_pipeline" },
+    { "kind": "agent", "name": "invoke_agent researcher", "expected": "agent:researcher" },
+    { "kind": "agent", "name": "agent_run [researcher]", "expected": "agent:researcher" },
+    { "kind": "agent", "name": "invoke_agent writer", "expected": "agent:writer" },
+    { "kind": "agent", "name": "agent_run [writer]", "expected": "agent:writer" },
+    { "kind": "llm", "name": "generate_content scripted-coordinator", "expected": "model:scripted-coordinator" },
+    { "kind": "llm", "name": "generate_content scripted-planner", "expected": "model:scripted-planner" },
+    { "kind": "llm", "name": "generate_content scripted-writer", "expected": "model:scripted-writer" },
+    { "kind": "llm", "name": "call_llm", "model": "scripted-coordinator", "expected": "model:scripted-coordinator" },
+    { "kind": "llm", "name": "call_llm", "model": "scripted-planner", "expected": "model:scripted-planner" },
+    { "kind": "llm", "name": "call_llm", "model": "scripted-writer", "expected": "model:scripted-writer" },
+    { "kind": "tool", "name": "execute_tool transfer_to_agent", "expected": "tool:transfer_to_agent" },
+    { "kind": "tool", "name": "execute_tool search_docs", "expected": "tool:search_docs" },
+    { "kind": "tool", "name": "execute_tool calculator", "expected": "tool:calculator" }
+  ]
+}

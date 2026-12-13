@@ -232,17 +232,89 @@ fn build_run(
             _ => Outcome::Unknown,
         };
 
+    // The root step's own input and output, read as plain text where the
+    // payload has a known message shape. Spans that carry neither (ADK's
+    // native `invoke_workflow`, for one) fall back to the first model call's
+    // user message and the last model call's answer.
+    let llm_steps = || steps.iter().filter(|s| s.kind == StepKind::Llm);
+    let input = root
+        .and_then(|r| r.input.as_deref())
+        .map(|t| message_text(t, Side::Input))
+        .or_else(|| llm_steps().find_map(|s| s.input.as_deref().and_then(first_user_text)));
+    let final_output =
+        root.and_then(|r| r.output.as_deref()).map(|t| message_text(t, Side::Output)).or_else(|| {
+            let last = llm_steps()
+                .filter(|s| s.output.is_some())
+                .max_by_key(|s| (s.end_unix_nano, s.start_unix_nano))?;
+            last.output.as_deref().map(|t| message_text(t, Side::Output))
+        });
+
     Run {
         id: trace_id.to_string(),
         service: res_str(&[SERVICE_NAME]),
         agent_version: res_str(&[ARIADNE_AGENT_VERSION, SERVICE_VERSION]),
         task_id: root_str(&[ARIADNE_TASK_ID]).or_else(|| res_str(&[ARIADNE_TASK_ID])),
-        input: root.and_then(|r| r.input.clone()),
-        final_output: root.and_then(|r| r.output.clone()),
+        input,
+        final_output,
         outcome,
         start_unix_nano: start,
         end_unix_nano: end,
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Input,
+    Output,
+}
+
+/// Text of a run's input or final output. Payloads in a known message shape
+/// are reduced to their text; anything else is returned as is.
+///
+/// Known shapes: GenAI semconv messages (`[{"role", "parts": [{"type": "text",
+/// "content"}]}]`), Gemini / ADK content (`{"parts": [{"text"}]}`), an ADK event
+/// (`{"content": {...}}`) and ADK runner arguments (`{"new_message": {...}}`),
+/// the last two being what the OpenInference ADK instrumentor records.
+fn message_text(raw: &str, side: Side) -> String {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else { return raw.to_string() };
+    let text = match &v {
+        serde_json::Value::Array(_) => match side {
+            Side::Input => genai_text(&v, |role| role == "user", false),
+            Side::Output => genai_text(&v, |role| role != "user" && role != "system", true),
+        },
+        serde_json::Value::Object(o) => {
+            let content = o.get("new_message").or_else(|| o.get("content")).unwrap_or(&v);
+            parts_text(content.get("parts"), "text")
+        }
+        _ => None,
+    };
+    text.unwrap_or_else(|| raw.to_string())
+}
+
+/// First user text in a GenAI semconv message list.
+fn first_user_text(raw: &str) -> Option<String> {
+    let v = serde_json::from_str::<serde_json::Value>(raw).ok()?;
+    genai_text(&v, |role| role == "user", false)
+}
+
+/// Text of the first (or last) message whose role passes `keep`.
+fn genai_text(v: &serde_json::Value, keep: impl Fn(&str) -> bool, last: bool) -> Option<String> {
+    let msgs = v.as_array()?;
+    let mut it = msgs.iter().filter(|m| m.get("role").and_then(|r| r.as_str()).is_some_and(&keep));
+    let msg = if last { it.next_back() } else { it.next() }?;
+    parts_text(msg.get("parts"), "content")
+}
+
+/// Joined text parts of a message. GenAI semconv puts text under `content`
+/// with `"type": "text"`; Gemini content puts it under `text`.
+fn parts_text(parts: Option<&serde_json::Value>, key: &str) -> Option<String> {
+    let texts: Vec<&str> = parts?
+        .as_array()?
+        .iter()
+        .filter(|p| p.get("type").is_none_or(|t| t == "text"))
+        .filter_map(|p| p.get(key).and_then(|t| t.as_str()))
+        .collect();
+    (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
 fn collect_agents(steps: &[Step], framework: Option<String>) -> Vec<AgentDef> {
@@ -295,4 +367,26 @@ fn collect_tools(steps: &[Step], by_id: &HashMap<&str, &SpanRecord>) -> Vec<Tool
         entry.code = entry.code.take().or_else(|| s.code.clone());
     }
     out.into_values().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn message_text_reads_known_shapes_and_keeps_the_rest() {
+        let genai = r#"[{"role":"user","parts":[{"type":"text","content":"hi"}]},
+            {"role":"assistant","parts":[{"type":"tool_call","id":"c1"}]},
+            {"role":"assistant","parts":[{"type":"text","content":"done"}]}]"#;
+        assert_eq!(message_text(genai, Side::Input), "hi");
+        assert_eq!(message_text(genai, Side::Output), "done");
+        let runner = r#"{"user_id":"u","new_message":{"role":"user","parts":[{"text":"q?"}]}}"#;
+        assert_eq!(message_text(runner, Side::Input), "q?");
+        let event = r#"{"content":{"parts":[{"text":"a"},{"text":"b"}],"role":"model"},"author":"w"}"#;
+        assert_eq!(message_text(event, Side::Output), "a\nb");
+        // LangChain state and plain text pass through unchanged.
+        let state = r#"{"messages":[{"content":"x"}]}"#;
+        assert_eq!(message_text(state, Side::Output), state);
+        assert_eq!(message_text("plain", Side::Input), "plain");
+    }
 }

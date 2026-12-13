@@ -405,6 +405,8 @@ impl Walker<'_> {
                         .collect(),
                 )
             }
+            // Constants read as names, so `x=True` can be told from `x=False`.
+            "true" | "false" | "none" => Value::Name(self.text(node)),
             "parenthesized_expression" => node.named_child(0).map(|n| self.value(n)).unwrap_or(Value::Other),
             _ => Value::Other,
         }
