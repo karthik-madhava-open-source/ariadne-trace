@@ -105,11 +105,13 @@ Package `ariadne-trace-adk`, module `ariadne_trace_adk` (source in `adapters/adk
 
 | Name | Signature | What it does |
 | --- | --- | --- |
-| `instrument` | `instrument(service_name, endpoint=None, agent_version=None, exporter=None, batch=True, mode="openinference") -> TracerProvider` | As above, with `ariadne.framework=google-adk`. `mode="openinference"` installs the OpenInference Google ADK instrumentor; `mode="native"` exports ADK's own GenAI spans, turns on their content capture and installs the provider globally. |
-| `uninstrument` | `uninstrument() -> None` | Removes the instrumentation. |
+| `instrument` | `instrument(service_name, endpoint=None, agent_version=None, exporter=None, batch=True, mode="openinference", capture_content=True, a2a=True) -> TracerProvider` | As above, with `ariadne.framework=google-adk`. `mode="openinference"` installs the OpenInference Google ADK instrumentor; `mode="native"` exports ADK's own GenAI spans, turns on their content capture (`capture_content`) and installs the provider globally. `a2a=True` also calls `instrument_a2a()`. The A2A SDK's internal spans are not exported. |
+| `uninstrument` | `uninstrument() -> None` | Removes the instrumentation, including the A2A patches. |
 | `code_location` | decorator | As above, for ADK function tools and workflow function nodes. Optional: ADK steps also match by registered name. |
-| `traced_httpx_client` | `traced_httpx_client(**httpx_kwargs) -> httpx.AsyncClient` | An `httpx.AsyncClient` that sends the W3C `traceparent` header. Pass it to `RemoteA2aAgent(httpx_client=...)` so A2A calls carry the trace. |
-| `trace_context_middleware` | `trace_context_middleware(asgi_app) -> asgi_app` | ASGI wrapper that reads `traceparent` and makes it the current context. Wrap the app from `to_a2a(...)` so the served agent's spans join the caller's run. |
+| `instrument_a2a` | `instrument_a2a() -> bool` | Carries the trace across ADK A2A calls in this process: every `RemoteA2aAgent` sends `traceparent`, and ADK's A2A executor (behind `to_a2a`) continues it. Run it in caller and server. Idempotent; returns `False` if `google-adk[a2a]` is not installed. |
+| `uninstrument_a2a` | `uninstrument_a2a() -> None` | Undoes `instrument_a2a()`. |
+| `traced_httpx_client` | `traced_httpx_client(**httpx_kwargs) -> httpx.AsyncClient` | An `httpx.AsyncClient` that sends the W3C `traceparent` header, for A2A clients that are not ADK's. |
+| `trace_context_middleware` | `trace_context_middleware(asgi_app) -> asgi_app` | ASGI wrapper that continues the caller's trace from `traceparent`, for A2A servers that are not ADK's. |
 
 ## Span attributes Ariadne reads
 

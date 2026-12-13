@@ -10,7 +10,8 @@ The same research assistant as ``agent.py``, built from ADK 2 parts:
   (``docs_server.py``) through ``McpToolset`` over stdio, next to a local
   function tool;
 - ``fact_checker`` is a ``RemoteA2aAgent``: an agent served over A2A
-  (``fact_checker.py``), called over HTTP with the trace carried across.
+  (``fact_checker.py``), called over HTTP. ``instrument()`` carries the trace across, so the
+  checker's spans are part of this run.
 
 Models are scripted, so it runs offline with no API key. Run it against a
 local collector::
@@ -41,7 +42,7 @@ from google.adk.workflow import Workflow
 from google.genai import types
 from mcp import StdioServerParameters
 
-from ariadne_trace_adk import code_location, instrument, traced_httpx_client
+from ariadne_trace_adk import code_location, instrument
 from reference_agent import fact_checker as remote
 
 APP_NAME = "adk-workflow-app"
@@ -175,7 +176,6 @@ fact_checker = RemoteA2aAgent(
     name="fact_checker",
     agent_card="http://localhost:8765/.well-known/agent-card.json",
     description="Checks findings against their sources (remote, over A2A).",
-    httpx_client=traced_httpx_client(),
 )
 
 reporter = LlmAgent(

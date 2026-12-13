@@ -4,9 +4,9 @@ The ADK workflow reference app calls it as a ``RemoteA2aAgent``. Here it is
 served from a background thread of the same process so the reference app
 runs offline in one command, but it is a real HTTP A2A server: the calls go
 over the network stack, and the trace crosses it through the ``traceparent``
-header. Run it on its own with::
+header, which ``instrument()`` sends and reads on both sides. Run it on its own with::
 
-    uv run python -m reference_agent.fact_checker
+    uv run python -m reference_agent.fact_checker [--native]
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ from google.adk.models.llm_request import LlmRequest
 from google.adk.models.llm_response import LlmResponse
 from google.genai import types
 
-from ariadne_trace_adk import trace_context_middleware
 
 HOST = "localhost"
 PORT = 8765
@@ -50,7 +49,9 @@ checker = LlmAgent(
     instruction="Check that each result follows from its source, then restate it.",
 )
 
-app: Any = trace_context_middleware(to_a2a(checker, host=HOST, port=PORT))
+# The trace crosses the HTTP call because ``instrument()`` (from
+# ``ariadne_trace_adk``) patches ADK's A2A server and client; nothing to wrap.
+app: Any = to_a2a(checker, host=HOST, port=PORT)
 
 _started = threading.Event()
 
@@ -77,4 +78,14 @@ def ensure_running(timeout: float = 10.0) -> None:
 
 
 if __name__ == "__main__":
-    _serve()
+    import sys
+
+    from ariadne_trace_adk import instrument
+
+    # Served on its own, this process exports its own spans; instrument() also
+    # continues the caller's trace on each A2A request.
+    provider = instrument("adk-fact-checker", mode="native" if "--native" in sys.argv else "openinference")
+    try:
+        _serve()
+    finally:
+        provider.shutdown()

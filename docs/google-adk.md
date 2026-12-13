@@ -55,23 +55,50 @@ uv run python -m reference_agent.workflow_app "What is 17% of the 2025 revenue?"
 
 ### Agent-to-agent (A2A) calls
 
-ADK's A2A client and server do not pass the trace across the HTTP call, so without help a remote agent's spans start a new trace and the run is cut in two. The adapter has one helper for each side:
+ADK's A2A client and server do not pass the trace across the HTTP call. Left alone, a remote agent's spans start a new trace, and one request shows up as two unrelated runs.
+
+`instrument()` fixes this for you. Call it in **both** processes, the one with the `RemoteA2aAgent` and the one serving the agent with `to_a2a`, and point both at the same collector:
 
 ```python
-from ariadne_trace_adk import traced_httpx_client, trace_context_middleware
+# Caller process
+from ariadne_trace_adk import instrument
 
-# Caller: send the W3C traceparent header with every A2A request.
-reviewer = RemoteA2aAgent(
-    name="reviewer",
-    agent_card="http://localhost:8001/.well-known/agent-card.json",
-    httpx_client=traced_httpx_client(),
-)
-
-# Served agent: read the header, so its spans join the caller's trace.
-app = trace_context_middleware(to_a2a(checker, port=8001))
+provider = instrument(service_name="research-app")
+reviewer = RemoteA2aAgent(name="reviewer", agent_card="http://localhost:8001/.well-known/agent-card.json")
+# ... build and run the app as usual ...
 ```
 
-Both sides must export to the same collector. With both helpers the served agent's workflow appears under the caller's remote agent span, as one run. The agent card's host must match the URL the server advertises (use `localhost` on both sides, or the same IP).
+```python
+# Served agent's process
+from ariadne_trace_adk import instrument
+
+provider = instrument(service_name="reviewer")
+app = to_a2a(reviewer_agent, port=8001)      # serve with uvicorn as usual
+```
+
+Nothing else changes in your code. With `a2a=True` (the default), `instrument()` patches ADK's classes, so it works however and wherever your agents are built:
+
+- every `RemoteA2aAgent` sends the W3C `traceparent` header, including on an `httpx_client` you pass in yourself;
+- ADK's A2A executor (what `to_a2a` serves) continues the caller's trace while it runs the agent.
+
+The served agent's workflow then appears under the caller's remote agent step, as one run:
+
+```
+agent    invoke_agent reviewer            (RemoteA2aAgent, caller process)
+  workflow invoke_workflow reviewer_agent (served process)
+    agent  invoke_agent reviewer_agent ...
+```
+
+The A2A SDK's own internal spans (request handler, event queue) are not agent steps, so the adapter does not export them. The agent card's host must match the URL the server advertises: use `localhost` on both sides, or the same IP.
+
+**Without `instrument()`.** If you export ADK spans with your own OpenTelemetry setup, call `instrument_a2a()` once in each process instead; it does only the A2A part. For an A2A client or server that is not ADK's, two building blocks are exported as well:
+
+| Helper | Side | Use |
+| --- | --- | --- |
+| `traced_httpx_client(**httpx_kwargs)` | caller | An `httpx.AsyncClient` that sends `traceparent`. Pass it to any client that takes one |
+| `trace_context_middleware(asgi_app)` | server | Wraps any ASGI app so each request continues the caller's trace |
+
+`adapters/adk/reference_agent/workflow_app.py` and `fact_checker.py` use only `instrument()`. To run the checker as its own server: `uv run python -m reference_agent.fact_checker [--native]`.
 
 ## What ingest reads
 
