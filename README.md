@@ -19,7 +19,7 @@ The project is **Ariadne Trace**, called **Ariadne** for short. The package name
 
 ## Status
 
-Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) and step 2 (forward flow graph, see [docs/forward-graph.md](docs/forward-graph.md)) are in review. Google ADK has adapter, ingest and static-pass support (see [docs/google-adk.md](docs/google-adk.md)). Steps 3 and 4 (reverse trace and blame, record and replay) follow.
+Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) and step 2 (forward flow graph, see [docs/forward-graph.md](docs/forward-graph.md)) are done. Google ADK has adapter, ingest and static-pass support (see [docs/google-adk.md](docs/google-adk.md)). Steps 3 and 4 (reverse trace and blame, record and replay) follow.
 
 ## Documentation
 
@@ -101,7 +101,7 @@ scripts/e2e-adk.sh
 
 ## Contributing
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md): every commit needs a DCO sign-off (`git commit -s`).
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md): every commit needs a DCO sign-off (`git commit -s`). Please follow the [code of conduct](CODE_OF_CONDUCT.md), and report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
