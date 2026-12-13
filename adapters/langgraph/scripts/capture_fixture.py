@@ -6,6 +6,9 @@ after changing the reference agent:
 
     cd adapters/langgraph
     uv run python scripts/capture_fixture.py ../../crates/ae-ingest/tests/fixtures/openinference_langgraph.pb
+
+An optional second argument sets the question, to capture runs that take a
+different path through the graph (the forward-graph tests use one).
 """
 
 import sys
@@ -17,10 +20,10 @@ from ae_langgraph import instrument
 from reference_agent.agent import run
 
 
-def main(out_path: str) -> None:
+def main(out_path: str, question: str = "What is 17% of the 2025 revenue?") -> None:
     exporter = InMemorySpanExporter()
     provider = instrument("langgraph-reference-agent", agent_version="fixture", exporter=exporter, batch=False)
-    run("What is 17% of the 2025 revenue?")
+    run(question)
     provider.shutdown()
     spans = exporter.get_finished_spans()
     with open(out_path, "wb") as f:
@@ -29,4 +32,4 @@ def main(out_path: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:3])

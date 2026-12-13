@@ -40,3 +40,25 @@ parent_of = sum(1 for e in g["edges"] if e["kind"] == "PARENT_OF")
 assert parent_of == len(g["steps"]) - 1, parent_of
 print(f"e2e ok: run {g['run']['id']}, {len(g['steps'])} steps, {len(g['edges'])} edges")
 PY
+
+# Forward graph: static pass (SCIP-resolved when Node.js is available) merged
+# with the live run, scored against the reference agent's match labels.
+cd "$ROOT"
+SCIP_ARGS=()
+if command -v npx >/dev/null; then
+  SCIP_ARGS=(--scip "$(scripts/scip-index.sh adapters/langgraph "${TMPDIR:-/tmp}/ae-e2e.scip")")
+fi
+cargo run -q -p ae-forward -- --src adapters/langgraph "${SCIP_ARGS[@]}" \
+  --run "${TMPDIR:-/tmp}/ae-e2e-run.json" --labels adapters/langgraph/reference_agent/match_labels.json \
+  > "${TMPDIR:-/tmp}/ae-e2e-forward.json"
+
+python3 - "${TMPDIR:-/tmp}/ae-e2e-forward.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+m = d["metrics"]["all"]
+assert m["labelled"] == 16 and m["precision"] == 1.0 and m["recall"] == 1.0, m
+hit = {n["id"] for n in d["forward"]["nodes"] if n["coverage"] == "hit"}
+assert {"graph:build_graph", "node:build_graph/tools", "tool:calculator", "router:build_graph/route_after_planner"} <= hit, hit
+assert not [n for n in d["forward"]["nodes"] if n["coverage"] == "runtime_only"]
+print(f"forward ok: precision {m['precision']}, recall {m['recall']}, scip={d['static']['scip']}")
+PY

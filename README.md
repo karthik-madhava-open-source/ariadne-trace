@@ -11,7 +11,7 @@ Ingest accepts OTel GenAI and OpenInference spans, with adapters for LangGraph (
 
 ## Status
 
-Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) is in progress. Steps 2 to 4 (forward flow graph, reverse trace and blame, record and replay) follow.
+Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph model and span ingest) and step 2 (forward flow graph, see [docs/forward-graph.md](docs/forward-graph.md)) are in review. Steps 3 and 4 (reverse trace and blame, record and replay) follow.
 
 ## Layout
 
@@ -20,8 +20,11 @@ Design: [docs/design-spec.md](docs/design-spec.md). Step 1 of 4 (core graph mode
 | `crates/ae-model` | Graph model: runs, steps, agents, tools, scores, verdicts, edge kinds |
 | `crates/ae-ingest` | Decodes OTLP exports and normalises OTel GenAI and OpenInference spans into a run graph |
 | `crates/ae-collector` | OTLP/HTTP receiver (`POST /v1/traces`) and run-graph API (`GET /v1/runs/{id}`) |
+| `crates/ae-static` | Static pass: tree-sitter parse of Python, SCIP call resolution, LangGraph/LangChain recogniser (graphs, nodes, routers, tools, models) |
+| `crates/ae-forward` | Merges the static map with runs: step-to-code matching, hit counts, unhit paths, runtime-only nodes, match precision/recall |
 | `adapters/langgraph` | Python adapter for LangGraph plus a deterministic reference agent |
-| `scripts/e2e.sh` | Starts the collector, runs the reference agent, checks the run graph |
+| `scripts/e2e.sh` | Starts the collector, runs the reference agent, checks the run graph and the forward graph |
+| `scripts/scip-index.sh` | Generates a SCIP index for a Python agent with scip-python |
 
 ## Quick start
 
@@ -30,6 +33,15 @@ cargo run -p ae-collector            # listens on 127.0.0.1:4318, the standard O
 cd adapters/langgraph
 uv run python -m reference_agent.agent "What is 17% of the 2025 revenue?"
 curl -s localhost:4318/v1/runs        # then GET /v1/runs/<id> for the graph
+```
+
+Forward graph for the reference agent (static map + runs, with match precision/recall):
+
+```sh
+scripts/scip-index.sh adapters/langgraph /tmp/ref.scip     # optional; needs Node.js
+cargo run -p ae-forward -- --src adapters/langgraph --scip /tmp/ref.scip \
+  --run crates/ae-ingest/tests/fixtures/openinference_langgraph.pb \
+  --labels adapters/langgraph/reference_agent/match_labels.json --tiers > forward.json
 ```
 
 Instrument your own LangGraph agent:
