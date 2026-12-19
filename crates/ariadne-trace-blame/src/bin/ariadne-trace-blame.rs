@@ -198,7 +198,7 @@ fn run() -> Result<(), String> {
             chars / 4
         );
     }
-    if let Some(usd) = j.and_then(|j| j.spent_usd()) {
+    if let Some(usd) = j.and_then(ariadne_trace_blame::judge::Judge::spent_usd) {
         eprintln!("judge spend this run: ${usd:.2}");
     }
     res

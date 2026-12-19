@@ -6,8 +6,7 @@ use serde_json::Value;
 
 pub(crate) type Attrs = BTreeMap<String, Value>;
 
-/// First key that is present, as a string. Non-string scalars are rendered;
-/// arrays and objects are serialised as JSON.
+/// First key that is present, as a string. Other values are serialised as JSON.
 pub(crate) fn str_of(attrs: &Attrs, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|k| attrs.get(*k)).and_then(value_to_string)
 }
@@ -32,8 +31,6 @@ pub(crate) fn value_to_string(v: &Value) -> Option<String> {
     match v {
         Value::Null => None,
         Value::String(s) => Some(s.clone()),
-        Value::Bool(b) => Some(b.to_string()),
-        Value::Number(n) => Some(n.to_string()),
         other => Some(other.to_string()),
     }
 }

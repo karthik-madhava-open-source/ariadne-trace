@@ -153,7 +153,7 @@ pub fn workflow_name(step: &Step) -> &str {
 }
 
 fn normalise(s: &str) -> String {
-    s.chars().filter(|c| c.is_ascii_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars().filter(char::is_ascii_alphanumeric).flat_map(char::to_lowercase).collect()
 }
 
 /// Matches every step of `run`. Steps come back in the run's step order.

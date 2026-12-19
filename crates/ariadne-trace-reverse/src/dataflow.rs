@@ -19,7 +19,7 @@
 //! [`MatchMethod::Containment`] (a container step, such as a graph node or
 //! workflow, re-emits content a step inside it produced).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ariadne_trace_model::{Edge, EdgeKind, MatchMethod, RunGraph, Step, StepKind};
 
@@ -132,7 +132,7 @@ pub fn produced_units(ix: &RunIndex) -> (Vec<Vec<String>>, Vec<Edge>) {
 
     let mut producers: HashMap<String, Vec<usize>> = HashMap::new();
     let mut produced = vec![Vec::new(); n];
-    let mut containment: BTreeMap<(usize, usize), ()> = BTreeMap::new();
+    let mut containment: BTreeSet<(usize, usize)> = BTreeSet::new();
     for &i in &order {
         let s = ix.step(i);
         for u in &ix.outputs[i].units {
@@ -144,7 +144,7 @@ pub fn produced_units(ix: &RunIndex) -> (Vec<Vec<String>>, Vec<Edge>) {
                 .and_then(|ps| ps.iter().copied().find(|&p| ix.is_ancestor(&s.id, &ix.step(p).id)));
             match inner {
                 Some(p) => {
-                    containment.insert((p, i), ());
+                    containment.insert((p, i));
                 }
                 None => {
                     produced[i].push(u.clone());
@@ -154,7 +154,7 @@ pub fn produced_units(ix: &RunIndex) -> (Vec<Vec<String>>, Vec<Edge>) {
         }
     }
     let edges =
-        containment.into_keys().map(|(p, c)| feeds(ix, p, c, MatchMethod::Containment, 1.0)).collect();
+        containment.into_iter().map(|(p, c)| feeds(ix, p, c, MatchMethod::Containment, 1.0)).collect();
     (produced, edges)
 }
 

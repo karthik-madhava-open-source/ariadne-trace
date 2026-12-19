@@ -132,10 +132,6 @@ impl Builder {
         self.nodes.entry(n.id.clone()).or_insert(n);
     }
 
-    pub fn has_node(&self, id: &str) -> bool {
-        self.nodes.contains_key(id)
-    }
-
     pub fn edge(&mut self, kind: EdgeKind, from: &str, to: &str, confidence: f64) {
         let e = self.edges.entry((kind, from.to_string(), to.to_string())).or_insert(confidence);
         *e = e.max(confidence);

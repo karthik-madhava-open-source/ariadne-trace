@@ -171,9 +171,9 @@ impl AnthropicJudge {
     pub const DEFAULT_MODEL: &'static str = "claude-opus-5-5";
 
     /// Reads `ANTHROPIC_API_KEY`, or `ARIADNE_JUDGE_API_KEY` when that is
-    /// unset (some hosted environments reserve the Anthropic name); model from `ARIADNE_JUDGE_MODEL` or
-    /// [`Self::DEFAULT_MODEL`]; base URL from `ARIADNE_JUDGE_BASE_URL` or
-    /// `https://api.anthropic.com`.
+    /// unset (some hosted environments reserve the Anthropic name); model
+    /// from `ARIADNE_JUDGE_MODEL` or [`Self::DEFAULT_MODEL`]; base URL from
+    /// `ARIADNE_JUDGE_BASE_URL` or `https://api.anthropic.com`.
     pub fn from_env() -> Result<Self, String> {
         let api_key = std::env::var("ANTHROPIC_API_KEY")
             .or_else(|_| std::env::var("ARIADNE_JUDGE_API_KEY"))
@@ -826,7 +826,7 @@ mod tests {
         );
         assert!(j.ask(&req).is_ok());
         assert!(j.ask(&req).is_ok(), "second call is a cache hit");
-        let mut other = req.clone();
+        let mut other = req;
         other.user.push('!');
         assert!(matches!(j.ask(&other), Err(JudgeError::BudgetExhausted)));
     }

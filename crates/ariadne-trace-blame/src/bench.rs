@@ -139,7 +139,7 @@ pub fn traceelephant_line(p: &Prediction) -> String {
     serde_json::json!({
         "task_id": p.task_id,
         "predicted_agent": p.predicted_agent,
-        "predicted_step": p.predicted_steps.first().map(|s| s.to_string()).unwrap_or_default(),
+        "predicted_step": p.predicted_steps.first().map(std::string::ToString::to_string).unwrap_or_default(),
     })
     .to_string()
 }
