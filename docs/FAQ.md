@@ -46,7 +46,7 @@ This is the most closely related work:
 - [BLADE](https://arxiv.org/pdf/2610.18780): backward dependency trace with an LLM audit of each handoff.
 - [AgentFlow](https://arxiv.org/pdf/2607.01640): a static agent dependency graph for five frameworks.
 
-Blame and replay are not built at this time. Thus, Ariadne has no accuracy numbers to compare with these papers. To see what Ariadne adds to each paper, refer to [Prior art](design-spec.md#prior-art) in the spec.
+Blame is built: it uses the LLM judge, the spectrum, the rule scores and an optional handoff audit. The [benchmarks](benchmarks.md#ariadne-results) compare its accuracy with published methods. Replay is not built at this time. Thus, there are no measured results for replay. To see what Ariadne adds to each paper, refer to [Prior art](design-spec.md#prior-art) in the spec.
 
 ### Which frameworks have support?
 

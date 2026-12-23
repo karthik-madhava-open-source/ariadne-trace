@@ -1,6 +1,6 @@
 # Get started
 
-This guide starts with a new clone and ends with a forward flow graph of your own LangGraph agent. It tells you about the parts on `main` for span ingest and the run graph (step 1), and for the forward flow graph (step 2). We continue to build the reverse trace and blame (step 3) and record and replay (step 4). Refer to the [design spec](design-spec.md#roadmap).
+This guide starts with a new clone and ends with a forward flow graph of your own LangGraph agent. It tells you about the parts on `main` for span ingest and the run graph (step 1), and for the forward flow graph (step 2). The reverse trace and blame (step 3) are also on `main`. To use them, refer to [reverse trace and blame](reverse-trace.md). Record and replay (step 4) is not built at this time. Refer to the [design spec](design-spec.md#roadmap).
 
 For command flags, HTTP routes and environment variables, refer to the [reference](reference.md). To change Ariadne Trace itself, refer to [development](development.md).
 

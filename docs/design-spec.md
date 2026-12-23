@@ -40,7 +40,7 @@ The OTel conventions have the status Development. Thus, attribute names can chan
 
 ## Prior art
 
-There is published work for each technique that Ariadne uses. The combination is new: the techniques operate together on standard telemetry, connect to source code, and get verification by intervention. The table gives the most closely related work for each part and what Ariadne adds. Blame and replay are not built at this time. Thus, the "adds" column describes the design and not measured results.
+There is published work for each technique that Ariadne uses. The combination is new: the techniques operate together on standard telemetry, connect to source code, and get verification by intervention. The table gives the most closely related work for each part and what Ariadne adds. Blame is built: the judge, the spectrum, the rule scores and an optional handoff audit. For its measured results, refer to the [benchmarks](benchmarks.md#ariadne-results). Replay and the capture gateway are not built at this time. Thus, for these two parts, the "adds" column describes the design and not measured results.
 
 | Work | What it does | What Ariadne adds |
 | --- | --- | --- |
