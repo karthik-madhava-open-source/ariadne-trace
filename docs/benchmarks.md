@@ -1,53 +1,53 @@
 # Blame benchmarks
 
-How Ariadne's blame (step 3, [reverse trace and blame](reverse-trace.md)) is measured on the two public failure-attribution benchmarks, and how it compares with published methods.
+This document tells you how we measure the blame function of Ariadne (step 3, [reverse trace and blame](reverse-trace.md)). We use the two public failure-attribution benchmarks. The document also compares Ariadne with published methods.
 
 ## Contents
 
 - [Datasets](#datasets)
 - [Metrics and settings](#metrics-and-settings)
-- [Published results to compare against](#published-results-to-compare-against)
+- [Published results for comparison](#published-results-for-comparison)
 - [Ariadne results](#ariadne-results)
-- [Running the benchmarks](#running-the-benchmarks)
+- [Run the benchmarks](#run-the-benchmarks)
 - [Cost](#cost)
 - [Self-hosted AgenTracer-style judge](#self-hosted-agentracer-style-judge)
 
 ## Datasets
 
-| Dataset | Source | Cases | What a trace holds |
+| Dataset | Source | Cases | Contents of a trace |
 | --- | --- | --- | --- |
-| Who&When, Hand-Crafted | [GitHub](https://github.com/mingyin1/Agents_Failure_Attribution) (MIT) | 58 | Magentic-One chat logs: each step's output only |
-| Who&When, Algorithm-Generated | same | 126 | CaptainAgent-generated teams: each step's output only |
+| Who&When, Hand-Crafted | [GitHub](https://github.com/mingyin1/Agents_Failure_Attribution) (MIT) | 58 | Magentic-One chat logs: only the output of each step |
+| Who&When, Algorithm-Generated | same | 126 | Teams that CaptainAgent made: only the output of each step |
 | TraceElephant | [Hugging Face](https://huggingface.co/datasets/TraceElephant/TraceElephant) (CC BY 4.0) | 220 (218 labelled) | Full traces of Magentic-One, CaptainAgent and SWE-agent: inputs, outputs and tool logs |
 
-Who&When logs have no step inputs, so data flow cannot be seen and blame covers the whole run. TraceElephant has inputs, so blame follows the causal path.
+Who&When logs have no step inputs. Thus, the data flow is not visible, and blame examines the full run. TraceElephant has inputs. Thus, blame follows the causal path.
 
 ## Metrics and settings
 
-- **Agent accuracy**: the predicted agent equals the labelled agent (case-insensitive).
-- **Step accuracy**: the top-ranked step equals the labelled decisive step. Ariadne also reports **top-3 step accuracy**, which the published methods do not.
-- **With / without reference**: whether the judge is told the correct answer (Who&When) or the test outcome (TraceElephant). The papers call this "w/ G" and "w/o G". `bench --reference off` is the "without" setting. Without the reference is the harder and more realistic setting, so it is Ariadne's headline.
+- **Agent accuracy**: The predicted agent is the same as the labelled agent. Uppercase and lowercase letters are equal.
+- **Step accuracy**: The step with rank 1 is the same as the labelled decisive step. Ariadne also reports **top-3 step accuracy**. The published methods do not report this.
+- **With / without reference**: This setting controls if the judge sees the correct answer (Who&When) or the test outcome (TraceElephant). The papers call this "w/ G" and "w/o G". The "without" setting is `bench --reference off`. It is more difficult and more realistic. Thus, it is the primary setting for Ariadne.
 
-Every case is scored, including those the judge could not answer, which count as misses.
+Each case gets a score. If the judge cannot answer a case, the case is a miss.
 
-## Published results to compare against
+## Published results for comparison
 
-Percent, agent / step. Each method's own backbone model differs, so compare with care: the backbone often matters as much as the method.
+The numbers are percentages, in the sequence agent / step. Each method uses a different backbone model. Be careful when you compare the numbers. Frequently, the backbone has as much effect as the method.
 
 **Who&When**
 
 | Method | Backbone | Reference | Hand-Crafted | Algorithm-Generated |
 | --- | --- | --- | --- | --- |
-| All-at-once (Who&When baseline, from EMFA's table) | GPT-4o | without | 48.3 / 5.2 | 59.5 / 15.9 |
-| FAMAS ([arXiv 2509.13782](https://arxiv.org/abs/2509.13782), Table 2) | Qwen2.5-72B, 20 reruns per task | with | 62.1 / 41.4 | 55.6 / 23.8 |
+| All-at-once (Who&When baseline, from the EMFA table) | GPT-4o | without | 48.3 / 5.2 | 59.5 / 15.9 |
+| FAMAS ([arXiv 2509.13782](https://arxiv.org/abs/2509.13782), Table 2) | Qwen2.5-72B, 20 reruns for each task | with | 62.1 / 41.4 | 55.6 / 23.8 |
 | AgenTracer-8B ([arXiv 2509.03312](https://arxiv.org/abs/2509.03312)) | fine-tuned Qwen3-8B | with | 69.1 / 20.7 | 69.6 / 42.9 |
 | AgenTracer-8B | same | without | 63.8 / 20.7 | 63.7 / 37.3 |
 | EMFA ([arXiv 2610.11600](https://arxiv.org/abs/2610.11600)) | GPT-4o | without | 74.1 / 32.8 | 66.7 / 50.0 |
-| BLADE ([arXiv 2610.18780](https://arxiv.org/abs/2610.18780), Table 1) | see paper | without | 58.6 / 31.0 | 66.7 / 54.0 |
+| BLADE ([arXiv 2610.18780](https://arxiv.org/abs/2610.18780), Table 1) | refer to the paper | without | 58.6 / 31.0 | 66.7 / 54.0 |
 
-FAMAS needs about 20 reruns of each task, which the benchmark logs cannot provide. It is listed for reference only.
+FAMAS must have approximately 20 reruns of each task. The benchmark logs cannot supply these reruns. FAMAS is in the table only for reference.
 
-**TraceElephant** ([arXiv 2604.22708](https://arxiv.org/abs/2604.22708), Table 2, average over systems)
+**TraceElephant** ([arXiv 2604.22708](https://arxiv.org/abs/2604.22708), Table 2, average of the systems)
 
 | Method | Reference | Agent | Step |
 | --- | --- | --- | --- |
@@ -56,11 +56,17 @@ FAMAS needs about 20 reruns of each task, which the benchmark logs cannot provid
 | Static agentic | with / without | 65.9 / 59.1 | 30.3 / 26.1 |
 | Dynamic agentic (re-runs the system) | with / without | 66.7 / 60.6 | 33.3 / 27.6 |
 
-We have not found BLADE, EMFA or FAMAS results on TraceElephant.
+We did not find BLADE, EMFA or FAMAS results for TraceElephant.
 
 ## Ariadne results
 
-Run on 2026-12-13, all-at-once judge, **without the reference answer**, 4,000 characters per field (1,500 for TraceElephant). Percent, agent / step / top-3 step. Judges ran at effort `medium`. Total judge cost: about $6.20.
+We ran these benchmarks on 2026-12-13 with these settings:
+
+- All-at-once judge, **without the reference answer**
+- 4,000 characters for each field (1,500 for TraceElephant)
+- Judge effort `medium`
+
+The numbers are percentages, in the sequence agent / step / top-3 step. The total judge cost was approximately $6.20.
 
 **Who&When**
 
@@ -78,14 +84,14 @@ Run on 2026-12-13, all-at-once judge, **without the reference answer**, 4,000 ch
 | Rules only, no LLM (floor) | — | — | — | 33.9 / 7.3 / 15.1 | $0 |
 | Ariadne + Claude Haiku 5.5 | 57.6 / 27.1 / 43.5 | 71.9 / 31.5 / 38.2 | 50.0 / 4.5 / 9.1 | 61.9 / 24.3 / 34.4 | $0.34 |
 
-**Reading these numbers**
+**How to read these numbers**
 
-- Against the published methods without the reference answer, Ariadne with Sonnet 5.5 beats BLADE (58.6 / 31.0) on Hand-Crafted and ties EMFA's step accuracy there (32.8), but EMFA names the right agent more often (74.1). On Algorithm-Generated, EMFA (66.7 / 50.0) and BLADE (66.7 / 54.0) lead. On TraceElephant, Ariadne with Haiku 5.5 is above the paper's all-at-once (58.0 / 22.7) and close to its best method (60.6 / 27.6), which re-runs the system.
-- **Handoff audit gain** (Haiku 5.5, same settings otherwise): +6.9 agent and +8.6 step points on Hand-Crafted, the longer logs where hand-offs are paraphrased. On Algorithm-Generated, top-1 is unchanged, though top-3 rises by 7.1 points.
-- Judge models differ between rows. Sonnet 5.5 is newer than the GPT-4o most papers used, and without the audit Ariadne's verdict on these logs is mostly the judge's, since output-only logs give the spectrum and the rules little to work with. Part of the gain is the model's, not the method's. Sonnet 5.5 with the audit is the fair head-to-head; on Hand-Crafted it costs about $16.
-- SWE-agent step accuracy is low (4.5%). Its labels name the *tool* (`str_replace_editor`, `bash`) as the agent, and its decisive steps are code edits that only a test run reveals. Replay (step 4) is the signal for that.
+- **Comparison without the reference answer.** On Hand-Crafted, Ariadne with Sonnet 5.5 is better than BLADE (58.6 / 31.0). Its step accuracy is equal to EMFA (32.8), but EMFA finds the correct agent more frequently (74.1). On Algorithm-Generated, EMFA (66.7 / 50.0) and BLADE (66.7 / 54.0) are better than Ariadne. On TraceElephant, Ariadne with Haiku 5.5 is better than the all-at-once method of the paper (58.0 / 22.7). It is near the best method of the paper (60.6 / 27.6), which runs the system again.
+- **Handoff audit gain** (Haiku 5.5, all other settings the same). On Hand-Crafted, the audit adds 6.9 agent points and 8.6 step points. These logs are longer, and agents paraphrase the hand-offs. On Algorithm-Generated, the top-1 step result does not change, but the top-3 result increases by 7.1 points.
+- **Judge models are different between rows.** Sonnet 5.5 is newer than GPT-4o, which most papers used. Without the audit, the judge makes most of the verdict on these logs. The logs contain only outputs, and thus the spectrum and the rules have little data. Part of the gain is from the model and not from the method. Sonnet 5.5 with the audit is the correct direct comparison. On Hand-Crafted, it costs approximately $16.
+- **SWE-agent step accuracy is low (4.5%).** The SWE-agent labels give the *tool* (`str_replace_editor`, `bash`) as the agent. The decisive steps are code edits, and only a test run shows that they are incorrect. Replay (step 4) is the signal for these faults.
 
-## Running the benchmarks
+## Run the benchmarks
 
 ```sh
 scripts/bench-blame.sh fetch            # Who&When from GitHub, TraceElephant from Hugging Face (about 600 MB)
@@ -105,23 +111,34 @@ ARIADNE_JUDGE_MODEL=claude-haiku-5-5 \
 scripts/bench-blame.sh table            # markdown table of every result in .bench/results
 ```
 
-Each run caches judge replies in `.bench/cache/NAME.jsonl`. A run stopped by its cap can be resumed by running it again with a higher cap, and only the unanswered cases are paid for. `--every K` takes every K-th case for a cheaper, spread-out subset, and `--system NAME` keeps one TraceElephant system. Predictions are also written in the format of TraceElephant's own `evaluate.py`.
+Each run keeps the judge replies in `.bench/cache/NAME.jsonl`. If the cap stops a run, run it again with a higher cap. You pay only for the cases that have no answer.
+
+- `--every K` uses each K-th case. This gives a less expensive subset from all parts of the dataset.
+- `--system NAME` uses only one TraceElephant system.
+
+The tool also writes the predictions in the format of `evaluate.py` from TraceElephant.
 
 ## Cost
 
-Prompt sizes from `--judge count` (all-at-once, 4,000 characters per field):
+This table gives the prompt sizes from `--judge count` (all-at-once, 4,000 characters for each field):
 
 | Dataset | Calls | Input tokens (audit off) | Calls / input tokens (audit on) |
 | --- | --- | --- | --- |
-| Who&When HC | 58 | about 0.87M | 232 / about 3.6M |
-| Who&When AG | 126 | about 0.37M | 252 / about 0.76M |
-| TraceElephant (1,500 characters per field) | 218 | about 1.4M | not measured |
+| Who&When HC | 58 | approximately 0.87M | 232 / approximately 3.6M |
+| Who&When AG | 126 | approximately 0.37M | 252 / approximately 0.76M |
+| TraceElephant (1,500 characters for each field) | 218 | approximately 1.4M | not measured |
 
-Output, including the model's thinking, is roughly 1,000 to 3,000 tokens per call. On Claude prices, all-at-once over all of Who&When comes to about $0.40 with Haiku 5.5, $5 to $7 with Sonnet 5.5, and $10 to $14 with Opus 5.5. `--max-usd` stops a run once the judge's reported usage reaches the cap.
+The output is approximately 1,000 to 3,000 tokens for each call. This includes the thinking of the model. With Claude prices, all-at-once on all of Who&When costs approximately:
+
+- $0.40 with Haiku 5.5
+- $5 to $7 with Sonnet 5.5
+- $10 to $14 with Opus 5.5
+
+`--max-usd` stops a run when the usage that the judge reports gets to the cap.
 
 ## Self-hosted AgenTracer-style judge
 
-The AgenTracer-8B weights are not public. Its authors say they "currently have no plans to release the AgenTracer-8B model weights", and only the TracerTraj training data is released. Ariadne can still run a model trained the same way, for example a Qwen3-8B fine-tuned on TracerTraj, or your own copy of the weights. Serve it with vLLM or SGLang and use the `agentracer` judge:
+The AgenTracer-8B weights are not public. The authors say that they "currently have no plans to release the AgenTracer-8B model weights". Only the TracerTraj training data is available. Ariadne can run a model with the same type of training. For example, use a Qwen3-8B that you fine-tuned on TracerTraj, or your own copy of the weights. Serve the model with vLLM or SGLang and use the `agentracer` judge:
 
 ```sh
 vllm serve ./my-agentracer-8b --served-model-name agentracer --port 8000
@@ -129,4 +146,6 @@ ARIADNE_JUDGE_BASE_URL=http://127.0.0.1:8000/v1 ARIADNE_JUDGE_MODEL=agentracer \
   scripts/bench-blame.sh run agentracer-ww-hc ww-hc --judge agentracer --reference off
 ```
 
-The `agentracer` judge asks for AgenTracer's reply format: reasoning in `<think>` tags, then `<answer>agent | step</answer>`. It reads the last answer tag after the reasoning. It answers all-at-once requests only, so it cannot be used with `--mode step-by-step` or `--audit on`. Any other OpenAI-compatible model can use `--judge openai`, which asks for JSON constrained by a schema. Running a judge on your own hardware keeps trace content in-house.
+The `agentracer` judge asks for the reply format of AgenTracer: the reasoning in `<think>` tags, then `<answer>agent | step</answer>`. It reads the last answer tag after the reasoning. It answers only all-at-once requests. Thus, you cannot use it with `--mode step-by-step` or `--audit on`.
+
+For all other OpenAI-compatible models, use `--judge openai`. This judge asks for JSON that agrees with a schema. When you run a judge on your own hardware, the trace content stays in your organization.

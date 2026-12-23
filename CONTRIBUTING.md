@@ -1,33 +1,33 @@
-# Contributing to Ariadne Trace
+# Contribute to Ariadne Trace
 
-Thanks for helping. Ariadne Trace is free and open source under the [Apache License 2.0](LICENSE), and it stays that way: everything merged into `main` is available to everyone under that license.
+Thank you for your help. Ariadne Trace is free and open source under the [Apache License 2.0](LICENSE). This does not change: all persons can use all the content of `main` under that license.
 
 ## License of contributions
 
-By submitting a contribution (a pull request, patch or any other change), you agree that it is licensed under the Apache License 2.0, the same license as the rest of the project (see section 5 of the license). You keep the copyright to your work. There is no contributor license agreement (CLA), and no contribution can later be relicensed under more restrictive terms.
+When you submit a contribution, you agree that its license is the Apache License 2.0. A contribution is a pull request, a patch or any other change. This is the same license as for the remaining parts of the project (refer to section 5 of the license). You keep the copyright to your work. There is no contributor license agreement (CLA). No person can put a contribution under more restrictive terms at a later time.
 
 ## Developer Certificate of Origin (DCO)
 
-Every commit must be signed off to certify that you wrote it or otherwise have the right to submit it under the project's license. The sign-off is a line at the end of the commit message:
+You must sign off each commit. The sign-off certifies that you wrote the commit, or that you have the right to submit it under the license of the project. The sign-off is a line at the end of the commit message:
 
 ```
 Signed-off-by: Your Name <you@example.com>
 ```
 
-Git adds it for you with `-s`:
+Git adds the line when you use `-s`:
 
 ```sh
 git commit -s -m "Explain what the change does"
 ```
 
-Use your real name and an email address you can be reached at. To sign off commits you already made on your branch:
+Use your real name. Use an email address at which persons can speak to you. To sign off commits that are already on your branch:
 
 ```sh
 git rebase --signoff main
 git push --force-with-lease
 ```
 
-By adding the sign-off you certify the following, from <https://developercertificate.org/>:
+When you add the sign-off, you certify the text that follows. The text is from <https://developercertificate.org/>:
 
 ```
 Developer Certificate of Origin
@@ -66,13 +66,13 @@ By making a contribution to this project, I certify that:
     this project or the open source license(s) involved.
 ```
 
-Pull requests with commits that are not signed off can't be merged.
+We cannot merge a pull request if one of its commits does not have a sign-off.
 
-## Making a change
+## Make a change
 
 1. Fork the repository and create a branch from `main`.
-2. Keep backend code in Rust. Python and TypeScript are used only for agent-side adapters and reference agents.
-3. Run the checks before you open a pull request. [docs/development.md](docs/development.md) explains the layout, the tests and how to regenerate fixtures:
+2. Write all backend code in Rust. Use Python and TypeScript only for agent-side adapters and reference agents.
+3. Run the checks before you open a pull request. [docs/development.md](docs/development.md) gives the layout, the tests and the procedure to make the fixtures again:
 
    ```sh
    cargo fmt --all --check
@@ -82,4 +82,4 @@ Pull requests with commits that are not signed off can't be merged.
    scripts/e2e.sh
    ```
 
-4. Open a pull request against `main` that explains what the change does and why.
+4. Open a pull request against `main`. Tell the reviewers what the change does and why it is necessary.

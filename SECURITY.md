@@ -2,14 +2,27 @@
 
 ## Supported versions
 
-Ariadne Trace has no releases yet. Security fixes go to `main`.
+Ariadne Trace has no releases at this time. Security fixes go to `main`.
 
-## Reporting a vulnerability
+## Report a vulnerability
 
-Please do not open a public issue for a security problem. Report it privately through GitHub instead: on the repository's **Security** tab, choose **Report a vulnerability** ([direct link](https://github.com/karthik-madhava-open-source/ariadne-trace/security/advisories/new)).
+Do not open a public issue for a security problem. Report the problem privately through GitHub. On the **Security** tab of the repository, select **Report a vulnerability** ([direct link](https://github.com/karthik-madhava-open-source/ariadne-trace/security/advisories/new)).
 
-Include what you found, how to reproduce it, and the impact you expect. You should get a first reply within 7 days. Once a fix is ready, the advisory is published with credit to you, unless you ask not to be named.
+Include this data in your report:
+
+- The problem that you found
+- The steps that cause the problem
+- The effect that you think the problem can have
+
+You should get a first reply in 7 days or less. When a fix is ready, we publish the advisory. The advisory gives credit to you, unless you tell us not to include your name.
 
 ## Scope
 
-Ariadne Trace is self-hosted. Reports are most useful when they concern the collector (`ariadne-trace-collector`), span ingest and decoding, the static pass over agent source code, or the Python adapters. The collector has no authentication yet and listens on `127.0.0.1` by default: do not expose it to an untrusted network.
+You host Ariadne Trace yourself. The most useful reports are about these parts:
+
+- The collector (`ariadne-trace-collector`)
+- Span ingest and decoding
+- The static pass on agent source code
+- The Python adapters
+
+**Warning:** The collector has no authentication at this time. It listens on `127.0.0.1` by default. Do not connect it to a network that you do not trust.

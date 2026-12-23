@@ -5,9 +5,9 @@ labels: enhancement
 ---
 
 **The problem**
-What are you trying to find out about your agent, and what gets in the way?
+What do you want to know about your agent? What prevents this?
 
 **What you suggest**
 
 **Alternatives or prior art**
-Other tools or papers that do something similar, if you know of any.
+If you know of other tools or papers that do almost the same thing, write their names here.
