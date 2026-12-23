@@ -224,7 +224,7 @@ One property graph contains the static nodes, the runtime steps and the evaluati
 - Static: `CALLS`, `MAY_HANDOFF_TO`, `MAY_ROUTE_TO`, `USES_TOOL`, `DEFINED_IN`
 - Runtime: `PARENT_OF` (span tree), `FOLLOWS` (time sequence), `FEEDS` (data flow, with match method and confidence), `INSTANCE_OF` (step to static node)
 
-**Storage.** An OTLP collector receives the raw spans. The engine keeps them as Parquet in object storage (Google Cloud Storage, or an S3-compatible store in private environments). The graph is in a store that can hold graphs. We recommend that you start with Postgres with recursive CTEs (Cloud SQL on Google Cloud, self-managed Postgres in private environments). Move to a dedicated graph database only if reverse-trace queries become slow. Embeddings for content matches use pgvector in the same Postgres.
+**Storage.** Raw spans go to an OTLP collector. The engine keeps them as Parquet in object storage (Google Cloud Storage, or an S3-compatible store in private environments). The graph is in a store that can hold graphs. We recommend that you start with Postgres with recursive CTEs (Cloud SQL on Google Cloud, self-managed Postgres in private environments). Move to a dedicated graph database only if reverse-trace queries become slow. Embeddings for content matches use pgvector in the same Postgres.
 
 ## Deployment environments
 
