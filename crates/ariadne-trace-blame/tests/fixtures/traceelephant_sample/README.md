@@ -1,1 +1,1 @@
-Synthetic sample in the TraceElephant directory layout, written by hand for the loader and benchmark tests. It is not TraceElephant data; the real dataset is on Hugging Face (TraceElephant/TraceElephant).
+This is a synthetic sample. It uses the TraceElephant directory layout. A person wrote it for the loader tests and the benchmark tests. It is not TraceElephant data. The real dataset is on Hugging Face (TraceElephant/TraceElephant).

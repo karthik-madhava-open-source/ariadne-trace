@@ -1,15 +1,15 @@
 ---
 name: Bug report
-about: Something in Ariadne Trace does not work as documented
+about: A part of Ariadne Trace does not operate as the documents tell you
 labels: bug
 ---
 
-**What happened**
+**What occurred**
 
 **What you expected**
 
-**How to reproduce**
-Steps, commands, and if you can, a small span export or agent that shows the problem. Remove any secrets, prompts or data you cannot share.
+**How to cause the problem again**
+Give the steps and the commands. If possible, add a small span export or a small agent that shows the problem. Remove all secrets, prompts and data that you cannot share.
 
 **Environment**
 - Ariadne Trace commit:
