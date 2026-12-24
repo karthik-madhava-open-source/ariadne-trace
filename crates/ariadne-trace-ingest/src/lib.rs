@@ -38,7 +38,6 @@ pub mod keys {
     pub const GENAI_OUTPUT_MESSAGES: &str = "gen_ai.output.messages";
     pub const GENAI_USAGE_INPUT: &str = "gen_ai.usage.input_tokens";
     pub const GENAI_USAGE_OUTPUT: &str = "gen_ai.usage.output_tokens";
-    pub const GENAI_PROVIDER: &str = "gen_ai.provider.name";
     pub const ERROR_TYPE: &str = "error.type";
 
     // OpenInference.
@@ -46,7 +45,6 @@ pub mod keys {
     pub const OI_INPUT_VALUE: &str = "input.value";
     pub const OI_OUTPUT_VALUE: &str = "output.value";
     pub const OI_MODEL_NAME: &str = "llm.model_name";
-    pub const OI_PROVIDER: &str = "llm.provider";
     pub const OI_TOKENS_PROMPT: &str = "llm.token_count.prompt";
     pub const OI_TOKENS_COMPLETION: &str = "llm.token_count.completion";
     pub const OI_COST_TOTAL: &str = "llm.cost.total";
@@ -56,7 +54,6 @@ pub mod keys {
     pub const OI_TOOL_CALL_ID: &str = "tool_call.id";
     pub const OI_AGENT_NAME: &str = "agent.name";
     pub const OI_GRAPH_NODE_ID: &str = "graph.node.id";
-    pub const OI_GRAPH_NODE_NAME: &str = "graph.node.name";
     pub const OI_METADATA: &str = "metadata";
 
     // OTel code attributes (current names, then the deprecated ones).

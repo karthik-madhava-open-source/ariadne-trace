@@ -1,5 +1,5 @@
-//! Span storage behind a trait, so the in-memory store used in step 1 can be
-//! swapped for Postgres without touching the HTTP layer.
+//! Span storage behind a trait, so the in-memory store can be swapped for a
+//! database without touching the HTTP layer.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::RwLock;

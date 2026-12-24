@@ -5,16 +5,12 @@
 //! the same data. This crate defines the node and edge types; storage lives
 //! elsewhere.
 //!
-//! Step 2 adds the static code map and the forward graph ([`StaticGraph`],
-//! [`ForwardGraph`]) and the `INSTANCE_OF` link from steps to static nodes.
-//!
-//! Step 3 adds data-flow `FEEDS` edges, per-step [`Score`]s and ranked
-//! [`Verdict`]s (crates `ariadne-trace-reverse` and `ariadne-trace-blame`).
-//!
-//! Step 1 of the build populates [`Run`], [`Step`], [`AgentDef`], [`ToolDef`] and
-//! the runtime edges [`EdgeKind::ParentOf`] and [`EdgeKind::Follows`]. The other
-//! types are defined now so later steps (static pass, blame, scoring) extend
-//! rather than reshape the model.
+//! - Runtime: [`Run`], [`Step`], [`AgentDef`], [`ToolDef`] and the edges
+//!   [`EdgeKind::ParentOf`] and [`EdgeKind::Follows`], filled by ingest.
+//! - Static: the code map and forward graph ([`StaticGraph`], [`ForwardGraph`])
+//!   and the `INSTANCE_OF` link from steps to static nodes.
+//! - Evaluation: data-flow `FEEDS` edges, per-step [`Score`]s and ranked
+//!   [`Verdict`]s (crates `ariadne-trace-reverse` and `ariadne-trace-blame`).
 
 use std::collections::BTreeMap;
 
@@ -50,7 +46,7 @@ pub struct CodeLocation {
     pub line: Option<u32>,
 }
 
-/// A function, class or module found by static analysis (step 2).
+/// A function, class or module found by static analysis.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CodeUnit {
     pub id: String,
@@ -222,7 +218,7 @@ impl Step {
     }
 }
 
-/// A score from one evaluator for a step or a run (step 3).
+/// A score from one evaluator for a step or a run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Score {
     pub id: String,
@@ -242,7 +238,7 @@ pub enum ScoreTarget {
     Run(TraceId),
 }
 
-/// A ranked root-cause verdict for one run (step 3). A failure can have more
+/// A ranked root-cause verdict for one run. A failure can have more
 /// than one valid cause, so this is a ranked set, best first, not one answer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Verdict {
@@ -287,7 +283,7 @@ pub enum EdgeKind {
     InstanceOf,
 }
 
-/// How a FEEDS or INSTANCE_OF edge was matched (step 2 and 3).
+/// How a FEEDS or INSTANCE_OF edge was matched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MatchMethod {

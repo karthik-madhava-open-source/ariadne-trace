@@ -1,4 +1,4 @@
-//! Static code map and forward flow graph (step 2).
+//! Static code map and forward flow graph.
 //!
 //! The static pass emits a [`StaticGraph`]: code units and agent constructs
 //! (graph nodes, routers, tools, models) with `CALLS`, `MAY_ROUTE_TO`,

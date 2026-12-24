@@ -75,7 +75,7 @@ fn coverage_spectrum_alone_is_weaker() {
         let sp = Spectrum::build(&runs, SpectrumKey::Coverage, Formula::Ochiai);
         let r = ranks(&runs, truth, Some(&sp), &cfg);
         println!("{name}: coverage spectrum ranks {r:?}");
-        assert!(r.iter().all(|x| x.is_some()), "the cause is always on the causal path");
+        assert!(r.iter().all(std::option::Option::is_some), "the cause is always on the causal path");
     }
 }
 
